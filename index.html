@@ -239,23 +239,23 @@
 .tabbar button.active { color: #f2f2f7; }
 .tabbar button .ic svg {
   display: block;
-  width: 22px;
-  height: 22px;
+  width: 30px;  /* ← размер обычных иконок */
+  height: 30px;
 }
 #tabSpend .ic svg {
-  width: 26px;
-  height: 26px;
+  width: 706px;
+  height: 706px;
 }
 
 .tabbar button:active .ic { transform: scale(0.88); }
 
 /* ===== ЦЕНТРАЛЬНАЯ КНОПКА (Траты) ===== */
 #tabSpend {
-  margin-top: -22px;
+  margin-top: -55px;  /* ← поднимает кнопку над баром */
   position: relative;
 }
 #tabSpend .tab-center-wrap {
-  width: 54px; height: 54px;
+  width: 74px; height: 74px; /* ← ширина и высота  квадрата */ 
   border-radius: 18px; /* скруглённый квадрат как на скрине */
   background: linear-gradient(145deg, #ffb340, #ff9f0a);
   display: flex; align-items: center; justify-content: center;
@@ -497,6 +497,58 @@
   #cropCanvas{ border-radius:12px; touch-action:none; cursor:crosshair; max-width:90vw; max-height:60vh; }
   .crop-handle{ width:14px; height:14px; background:#fff; border-radius:50%; position:absolute; }
 
+  /* 🎯 КОПИЛКА-МЕЧТА */
+  .goal-card{
+    background:linear-gradient(135deg,#1c1c1e 0%,#252527 100%);
+    border-radius:18px; padding:18px; margin-bottom:12px;
+    border:1px solid rgba(191,90,242,.25);
+    box-shadow:0 6px 20px rgba(0,0,0,.35);
+    cursor:pointer; transition:transform .12s;
+  }
+  .goal-card:active{ transform:scale(0.985); }
+  .goal-top{ display:flex; align-items:center; gap:12px; margin-bottom:14px; }
+  .goal-icon{ font-size:32px; flex-shrink:0; }
+  .goal-name{ font-size:17px; font-weight:800; }
+  .goal-sub{ font-size:12px; color:#8e8e93; margin-top:2px; }
+  .goal-pct-big{ font-size:24px; font-weight:800; color:#bf5af2; flex-shrink:0; }
+
+  .goal-bar{ height:12px; background:#2c2c2e; border-radius:8px; overflow:hidden; }
+  .goal-fill{
+    height:100%; border-radius:8px;
+    background:linear-gradient(90deg,#bf5af2,#ff2d55);
+    transition:width .7s cubic-bezier(.32,.72,0,1);
+  }
+  .goal-nums{
+    display:flex; justify-content:space-between;
+    font-size:13px; margin-top:8px; font-weight:600;
+  }
+  .goal-have{ color:#30d158; }
+  .goal-need{ color:#8e8e93; }
+
+  /* 💡 блок совета */
+  .goal-advice{
+    margin-top:14px; padding:12px 14px; border-radius:12px;
+    background:rgba(191,90,242,.1); border:1px solid rgba(191,90,242,.2);
+  }
+  .goal-advice-title{ font-size:12px; color:#bf5af2; font-weight:800; margin-bottom:6px; }
+  .goal-advice-text{ font-size:13px; color:#c7c7cc; line-height:1.55; }
+  .goal-advice-sum{ color:#30d158; font-weight:800; }
+  .goal-advice-warn{ color:#ff9f0a; font-weight:800; }
+  .goal-advice-bad{ color:#ff453a; font-weight:800; }
+
+  .goal-quick-btn{
+    width:100%; margin-top:10px; padding:12px; border:none; border-radius:12px;
+    background:rgba(48,209,88,.15); color:#30d158;
+    font-size:15px; font-weight:800; cursor:pointer;
+    transition:transform .12s, background .2s;
+  }
+  .goal-quick-btn:active{ transform:scale(0.97); background:rgba(48,209,88,.28); }
+
+  /* 🏆 достигнутая цель */
+  .goal-card.done{ border-color:rgba(48,209,88,.45); }
+  .goal-card.done .goal-fill{ background:linear-gradient(90deg,#30d158,#34c759); }
+  .goal-card.done .goal-pct-big{ color:#30d158; }
+
   /* 🏦 Сбережения */
   .savings-account-card{
     background:#1c1c1e; border-radius:16px; padding:16px 18px; margin-bottom:10px;
@@ -579,7 +631,10 @@
     <span class="val orange" id="dOwed">0 ₽</span>
   </div>
 
-  <div class="stat"><span class="label">💼 Мне вернут (траты на площадке)</span><span class="val orange" id="dReimburse">0 ₽</span></div>
+  <div class="stat" onclick="openReimburseModal()" style="cursor:pointer">
+    <span class="label">💼 Мне вернут (траты на площадке) ›</span>
+    <span class="val orange" id="dReimburse">0 ₽</span>
+  </div>
 
   <div class="stat"><span class="label">Всего заработано (за всё время)</span><span class="val green" id="dTotalEarn">0 ₽</span></div>
   <div class="stat"><span class="label">Директор выплатил</span><span class="val" id="dPaidOut" style="color:#0a84ff">0 ₽</span></div>
@@ -702,7 +757,7 @@
     <span>📜 История трат</span>
     <span id="spendArrow">▼</span>
   </div>
-    <input id="spendSearch" class="search-input" placeholder="🔍 Поиск: категория, заметка…" oninput="renderSpends()">
+    <input id="spendSearch" class="search-input" placeholder="🔍 Поиск: сумма, заметка, «директор», «смена»…" oninput="renderSpends()">
   <div id="spendList"></div>
 </div>
 
@@ -729,6 +784,11 @@
       <span class="savings-total-val" id="savMonthDelta">0 ₽</span>
     </div>
   </div>
+
+    <!-- ===== 🎯 МОИ ЦЕЛИ / КОПИЛКИ ===== -->
+  <h3>🎯 Мои мечты</h3>
+  <div id="goalsList"></div>
+  <button class="btn btn-add" onclick="openSavingsAccount(null, true)">🎯 Создать копилку</button>
 
   <!-- Счета -->
   <h3>Счета и инструменты</h3>
@@ -995,6 +1055,22 @@
   </div>
 </div>
 
+<!-- ===== Модалка СВЕРКА ТРАТ К ВОЗВРАТУ ===== -->
+<div class="overlay" id="reimburseOverlay">
+  <div class="modal">
+    <h2>💼 Траты к возврату (директор)</h2>
+    <div class="stat" style="margin-bottom:12px">
+      <span class="label">Всего к возврату</span>
+      <span class="val orange" id="rmbModalTotal">0 ₽</span>
+    </div>
+    <div class="pmeta" style="font-size:12px;color:#8e8e93;margin-bottom:12px">
+      Здесь собраны все расходы за всё время с пометкой 💼 «вернёт директор». Нажмите на трату, чтобы открыть и отредактировать её или привязать к смене.
+    </div>
+    <div id="reimburseList"></div>
+    <button class="btn btn-gray" onclick="closeReimburseModal()">Закрыть</button>
+  </div>
+</div>
+
 <!-- ===== Модалка ИСТОЧНИКИ ДОХОДА ===== -->
 <div class="overlay" id="incOverlay">
   <div class="modal">
@@ -1077,7 +1153,8 @@
         </div>
       </div>
       <label>Тип</label>
-      <select id="savAccType">
+      <select id="savAccType" onchange="toggleGoalFields()">
+        <option value="goal">🎯 Копилка (мечта)</option>
         <option value="deposit">🏛️ Вклад (депозит)</option>
         <option value="invest">📈 Инвестиции</option>
         <option value="saving">🐷 Накопительный счёт</option>
@@ -1091,6 +1168,28 @@
       <input id="savAccRate" type="number" step="0.1" placeholder="18.5">
       <label>Заметка (банк, срок вклада…)</label>
       <input id="savAccNote" placeholder="Сбербанк, до 31.12.2026…">
+            <!-- 🎯 Поля копилки -->
+      <div id="goalFieldsWrap" style="display:none;border-top:1px solid #2c2c2e;margin-top:14px;padding-top:6px">
+        <label style="color:#bf5af2;font-weight:700">🎯 Цель — сколько накопить ₽</label>
+        <input id="savAccGoal" type="text" placeholder="2000000" oninput="showCalc('savAccGoal','savAccGoalHint')">
+        <div id="savAccGoalHint" class="entry-calc" style="margin-top:4px"></div>
+
+        <label>📅 К какой дате (по желанию)</label>
+        <input id="savAccDeadline" type="date">
+
+        <label>💡 Какую часть свободных денег откладывать</label>
+        <select id="savAccPct">
+          <option value="10">10% — мягко</option>
+          <option value="20">20% — спокойно</option>
+          <option value="30" selected>30% — уверенно</option>
+          <option value="50">50% — агрессивно</option>
+          <option value="70">70% — режим спринта</option>
+        </select>
+        <div class="pmeta" style="font-size:12px;color:#8e8e93;margin-top:8px">
+          Приложение посчитает, сколько откладывать каждый месяц,
+          и предупредит если не успеваешь к дате 🎯
+        </div>
+      </div>
     </div>
     <button class="btn btn-blue" onclick="saveSavingsAccount()">Сохранить</button>
     <button class="btn btn-del" id="savAccDeleteBtn" onclick="deleteSavingsAccount()" style="display:none">Удалить счёт</button>
@@ -1616,6 +1715,77 @@ function openSpend(i=null){
   document.getElementById('spendOverlay').classList.add('show');
 }
 
+// ===== 💼 СВЕРКА ТРАТ К ВОЗВРАТУ (ДИРЕКТОР) =====
+function openReimburseModal(){
+  renderReimburseList();
+  document.getElementById('reimburseOverlay').classList.add('show');
+}
+function closeReimburseModal(){
+  document.getElementById('reimburseOverlay').classList.remove('show');
+}
+
+function renderReimburseList(){
+  const box = document.getElementById('reimburseList');
+  box.innerHTML = '';
+
+  const rmbSpends = spends.map((s, idx) => ({ ...s, _origIdx: idx }))
+    .filter(s => s.reimburse || s.fromShift);
+
+  const total = rmbSpends.reduce((sum, s) => sum + (Number(s.sum) || 0), 0);
+  document.getElementById('rmbModalTotal').textContent = fmt(total);
+
+  if(rmbSpends.length === 0){
+    box.innerHTML = '<div class="pay-item"><span class="pmeta">Нет трат к возврату</span></div>';
+    return;
+  }
+
+  // сортируем: новые даты сверху
+  rmbSpends.sort((a,b)=> new Date(b.date || 0) - new Date(a.date || 0));
+
+  rmbSpends.forEach(s => {
+    const realIndex = s._origIdx;
+    const cat = spendCats.find(c => c.name === s.cat) || { icon:'✨', name: s.cat || 'Трата' };
+    const dStr = s.date ? new Date(s.date).toLocaleDateString('ru-RU', { day:'numeric', month:'short', year:'numeric' }) : 'без даты';
+
+    let shiftInfo = '';
+    let isLinked = false;
+    if(s.linkDate && data[s.linkDate] && data[s.linkDate][s.linkIdx]){
+      const shift = data[s.linkDate][s.linkIdx];
+      shiftInfo = `🔗 Привязано: ${shift.place || 'смена'} (${s.linkDate})`;
+      isLinked = true;
+    } else if(s.fromShift){
+      shiftInfo = `🔄 Создано автоматически из календаря (${s.date || ''})`;
+      isLinked = true;
+    } else {
+      shiftInfo = `⚠️ Не привязано к смене в календаре`;
+    }
+
+    const notePart = s.note ? ` • ${s.note}` : '';
+    const subPart = s.sub ? ` • ${s.sub}` : '';
+
+    const item = document.createElement('div');
+    item.className = 'pay-item';
+    item.style.cursor = 'pointer';
+    item.style.marginBottom = '8px';
+    item.onclick = () => {
+      closeReimburseModal();
+      openSpend(realIndex);
+    };
+
+    item.innerHTML = `
+      <div style="flex:1">
+        <div class="pname">${cat.icon} ${cat.name} <span style="font-size:12px;color:#8e8e93;font-weight:400">(${dStr})</span></div>
+        <div class="pmeta">${subPart}${notePart}</div>
+        <div style="font-size:11px;margin-top:4px;color:${isLinked ? '#30d158' : '#ff9f0a'};font-weight:600">
+          ${shiftInfo}
+        </div>
+      </div>
+      <div class="psum" style="color:#ff9f0a">${fmt(Number(s.sum)||0)}</div>
+    `;
+    box.appendChild(item);
+  });
+}
+
 // ===== 💰 ИСТОЧНИКИ ДОХОДА =====
 function openIncCats(){ renderIncCats(); document.getElementById('incOverlay').classList.add('show'); }
 function closeIncCats(){ document.getElementById('incOverlay').classList.remove('show'); }
@@ -2047,7 +2217,6 @@ function renderPays(year,month){
 function renderPlanned(year, month){
   const box = document.getElementById('plannedList');
   box.innerHTML = '';
-  // берём только платежи этого месяца и года
   const list = plannedPays.filter(p=>{
     if(!p.date) return false;
     const d = new Date(p.date);
@@ -2055,19 +2224,48 @@ function renderPlanned(year, month){
   });
   if(list.length===0){ box.innerHTML='<div class="pay-item"><span class="pmeta">Нет разовых в этом месяце</span></div>'; return; }
 
+  // 🔔 для подсветки дедлайнов
+  const today = new Date();
+  const isCurrentMonth = (today.getFullYear()===year && today.getMonth()===month-1);
+  const todayDay = today.getDate();
+
   list.forEach(p=>{
     const realIndex = plannedPays.indexOf(p);
     const item=document.createElement('div');
-    item.className='pay-item';
-    const dateStr = new Date(p.date).toLocaleDateString('ru-RU',{day:'numeric',month:'long'});
+
+    const payDate = new Date(p.date);
+    const payDay  = payDate.getDate();
+
     const plan = Number(p.sum)||0;
     const fact = (p.actual!==undefined) ? (Number(p.actual)||0) : plan;
+    const dateStr = payDate.toLocaleDateString('ru-RU',{day:'numeric',month:'long'});
+
+    // 🔔 дедлайн: только текущий месяц, не оплачен
+    let dueClass = '', dueBadge = '';
+    if(isCurrentMonth && !p.paid){
+      const diff = payDay - todayDay;
+      if(diff < 0){
+        dueClass = 'due-over';
+        dueBadge = `<span class="due-badge over">🔴 просрочено</span>`;
+      } else if(diff === 0){
+        dueClass = 'due-soon';
+        dueBadge = `<span class="due-badge soon">🟠 сегодня оплата</span>`;
+      } else if(diff <= 3){
+        dueClass = 'due-soon';
+        dueBadge = `<span class="due-badge soon">🟠 через ${diff} ${dayWord(diff)}</span>`;
+      }
+    }
+
+    item.className = 'pay-item ' + dueClass;
+
     let plMeta = '📅 ' + dateStr;
     if(p.autoRemember) plMeta += p.autoSpend ? ` • ⚡ авто → ${p.autoCat}` : ' • ⚡ авто';
+
     item.innerHTML=`
       <div style="flex:1" onclick="openPlanned(${realIndex})">
         <div class="pname">${p.name||'Без названия'} ${p.paid?'✅':''}</div>
         <div class="pmeta">${plMeta}</div>
+        ${dueBadge}
       </div>
       <div style="display:flex;align-items:center;gap:12px">
         <div class="psum" style="${p.paid?'color:#30d158':''}">${
@@ -2498,6 +2696,7 @@ function createSpendForPay(p, monthKey, actual, catName){
 
 function confirmPayPaid(){
   if(payPaidIdx===null) return;
+
   const actual = calcSum(document.getElementById('ppSum').value);
   if(!actual){ alert('Впиши сумму 💰'); return; }
 
@@ -2505,29 +2704,55 @@ function confirmPayPaid(){
   const catName   = document.getElementById('ppCat').value;
   const remember  = document.getElementById('ppRemember').checked;
 
-    if(payPaidMode === 'debt'){
+  // 🤝 Возврат долга
+  if(payPaidMode === 'debt'){
     const d = debts[payPaidIdx];
-    d.spendId = addDebtSpend(d, actual, catName, 'Вернул долг: ' + (d.who||''));
+
+    d.spendId = addDebtSpend(
+      d,
+      actual,
+      catName,
+      'Вернул долг: ' + (d.who || '')
+    );
+
     d.paid = true;
     d.actual = actual;
+
+    // 📅 Запоминаем дату закрытия долга
+    d.closedAt = todayKey();
+
     saveDebts();
     document.getElementById('payPaidOverlay').classList.remove('show');
     refresh();
     return;
   }
 
+  // 🗓️ Разовый платёж
   if(payPaidMode === 'planned'){
     const p = plannedPays[payPaidIdx];
-    if(remember){ p.autoRemember = true; p.autoSpend = makeSpend; p.autoCat = catName; }
+    if(remember){
+      p.autoRemember = true;
+      p.autoSpend = makeSpend;
+      p.autoCat = catName;
+    }
     p.spendId = makeSpend ? createSpendForPlanned(p, actual, catName) : null;
     p.paid = true;
     p.actual = actual;
     savePlanned();
+
+  // 🔁 Обычный ежемесячный платёж
   } else {
     const p = pays[payPaidIdx];
-    if(remember){ p.autoRemember = true; p.autoSpend = makeSpend; p.autoCat = catName; }
+    if(remember){
+      p.autoRemember = true;
+      p.autoSpend = makeSpend;
+      p.autoCat = catName;
+    }
     const spendId = makeSpend ? createSpendForPay(p, payPaidKey, actual, catName) : null;
-    p.paidMonths[payPaidKey] = { actual: actual, spendId: spendId };
+    p.paidMonths[payPaidKey] = {
+      actual: actual,
+      spendId: spendId
+    };
     savePays();
   }
 
@@ -2728,18 +2953,25 @@ function toggleDebtPaid(i, checked){
       openDebtPaid(i);              // 💸 спросим сумму и категорию
       return;
     }
-    // 📈 мне вернули — деньги пришли
-    d.payoutId = addDebtPayout({who:d.who}, sum);
-    const p = payouts.find(x=>x.id===d.payoutId);
-    if(p){ p.source='debt_back'; savePayouts(); }
-    d.paid = true;
-    saveDebts(); refresh();
+// 📈 мне вернули — деньги пришли
+d.payoutId = addDebtPayout({who:d.who}, sum);
+const p = payouts.find(x=>x.id===d.payoutId);
+if(p){
+    p.source = 'debt_back';
+    savePayouts();
+}
+d.paid = true;
+// 📅 запоминаем дату возврата
+d.closedAt = todayKey();
+saveDebts();
+refresh();
   } else {
     // 🔙 откат
     if(d.spendId){ removeSpendById(d.spendId); d.spendId = null; }
     if(d.payoutId){ removePayoutById(d.payoutId); d.payoutId = null; }
     d.paid = false;
     delete d.actual;
+    delete d.closedAt;
     saveDebts(); refresh();
   }
 }
@@ -2765,12 +2997,40 @@ function renderDebts(){
   const box = document.getElementById('debtsList');
   box.innerHTML = '';
 
+  const selectedYear = current.getFullYear();
+  const selectedMonth = current.getMonth();
+
   let iOwe = 0, oweMe = 0;   // всего я должен / всего мне должны (неоплаченные)
 
   if(debts.length===0){
     box.innerHTML = '<div class="pay-item"><span class="pmeta">Пока нет долгов</span></div>';
   } else {
     debts.forEach((d,i)=>{
+
+          // 📅 Если долг закрыт — показываем его
+    // только в месяце закрытия.
+    // В следующих месяцах скрываем.
+
+    if(d.paid && d.closedAt){
+
+      const closedDate = new Date(d.closedAt);
+
+      const closedYear = closedDate.getFullYear();
+      const closedMonth = closedDate.getMonth();
+
+      const selectedMonthNumber =
+        selectedYear * 12 + selectedMonth;
+
+      const closedMonthNumber =
+        closedYear * 12 + closedMonth;
+
+      // ⏭️ Если выбран месяц ПОСЛЕ закрытия —
+      // долг больше не показываем
+      if(selectedMonthNumber > closedMonthNumber){
+        return;
+      }
+
+    }
       const s = Number(d.sum)||0;
       // считаем только НЕвозвращённые
       if(!d.paid){
@@ -3221,10 +3481,35 @@ function renderSpends(){
   const box = document.getElementById('spendList');
   box.innerHTML = '';
 
-  // 🔍 фильтр по тексту (категория / подкатегория / заметка)
-  const q = (document.getElementById('spendSearch').value || '').trim().toLowerCase();
+  // 🔍 Улучшенный поиск: категория, подкатегория, заметка, сумма, статус «директор/вернёт», название смены
+  const rawQ = (document.getElementById('spendSearch').value || '').trim().toLowerCase();
+  const q = rawQ.replace(/ё/g, 'е');
+
   const shown = q
-    ? list.filter(s => ((s.cat||'')+' '+(s.sub||'')+' '+(s.note||'')).toLowerCase().includes(q))
+    ? list.filter(s => {
+        let shiftPlace = '';
+        if(s.linkDate && data[s.linkDate] && data[s.linkDate][s.linkIdx]){
+          shiftPlace = data[s.linkDate][s.linkIdx].place || '';
+        }
+        const isReimburse = s.reimburse || s.fromShift;
+        const reimburseTags = isReimburse ? 'директор вернет вернуть возврат смена площадка' : '';
+        const payTags = s.fromPay ? 'платеж оплата' : '';
+        const debtTags = s.fromDebt ? 'долг' : '';
+        const sumStr = String(s.sum || '');
+
+        const hay = [
+          s.cat || '',
+          s.sub || '',
+          s.note || '',
+          sumStr,
+          shiftPlace,
+          reimburseTags,
+          payTags,
+          debtTags
+        ].join(' ').toLowerCase().replace(/ё/g, 'е');
+
+        return hay.includes(q);
+      })
     : list;
 
   if(shown.length===0){
@@ -3775,25 +4060,218 @@ function saveSavingsAccounts(){ saveLS('financeSavingsAccounts', savingsAccounts
 function saveSavingsOpsData(){ saveLS('financeSavingsOps', savingsOps); }
 
 // Иконки типов счетов
-const savAccTypeIcon = { deposit:'🏛️', invest:'📈', saving:'🐷', crypto:'₿', other:'📦' };
+const savAccTypeIcon = { goal:'🎯', deposit:'🏛️', invest:'📈', saving:'🐷', crypto:'₿', other:'📦' };
 const savOpTypeLabel = { in:'➕ Пополнение', out:'➖ Снятие', profit:'📊 Доход / %' };
 const savOpTypeColor = { in:'#30d158', out:'#ff453a', profit:'#0a84ff' };
 
-const savAccTypeLabel = { deposit:'Вклад', invest:'Инвестиции', saving:'Накопительный', crypto:'Крипта', other:'Другое' };
-const savAccTypeColors = { deposit:'#0a84ff', invest:'#30d158', saving:'#ff9f0a', crypto:'#ffd60a', other:'#8e8e93' };
+const savAccTypeLabel  = { goal:'Копилка', deposit:'Вклад', invest:'Инвестиции', saving:'Накопительный', crypto:'Крипта', other:'Другое' };
+const savAccTypeColors = { goal:'#bf5af2', deposit:'#0a84ff', invest:'#30d158', saving:'#ff9f0a', crypto:'#ffd60a', other:'#8e8e93' };
+
+// ===== 🎯 КОПИЛКИ / ЦЕЛИ =====
+
+// сколько ПОЛНЫХ месяцев осталось до дедлайна (минимум 1)
+function monthsToDeadline(dateStr){
+  if(!dateStr) return null;
+  const now = new Date();
+  const end = new Date(dateStr);
+  if(isNaN(end)) return null;
+  const months = (end.getFullYear()-now.getFullYear())*12 + (end.getMonth()-now.getMonth());
+  return months;   // может быть 0 или отрицательным — обработаем выше
+}
+
+// 📊 средний темп пополнения этого счёта за последние 3 месяца
+function goalPace(accId){
+  const now = new Date();
+  const from = new Date(now.getFullYear(), now.getMonth()-2, 1);  // начало 3-го месяца назад
+  let sum = 0;
+  savingsOps.forEach(o=>{
+    if(o.accountId !== accId) return;
+    if(o.type === 'out') return;                  // снятия не считаем как темп
+    const d = new Date(o.date);
+    if(d >= from) sum += Number(o.sum)||0;
+  });
+  return Math.round(sum / 3);                     // среднее в месяц
+}
+
+// 🎯 главный рендер блока целей
+function renderGoals(){
+  const box = document.getElementById('goalsList');
+  if(!box) return;
+  box.innerHTML = '';
+
+  // копилки = счета, у которых задана цель
+  const goals = savingsAccounts.map((a,i)=>({a,i})).filter(({a})=> Number(a.goal) > 0);
+
+  if(goals.length === 0){
+    box.innerHTML = `<div class="pay-item"><span class="pmeta">
+      Нет копилок. Создай мечту — машина, квартира, отпуск 🎯</span></div>`;
+    return;
+  }
+
+  goals.forEach(({a,i})=>{
+    const goal    = Number(a.goal)||0;
+    const have    = Number(a.balance)||0;
+    const left    = Math.max(0, goal - have);
+    const pct     = Math.min(Math.round(have/goal*100), 100);
+    const done    = have >= goal;
+    const pctSave = Number(a.savePct) || 30;              // % свободных денег
+    const pace    = goalPace(a.id);                        // темп за 3 мес
+
+    // 💡 СОБИРАЕМ СОВЕТ
+    let advice = '';
+
+    if(done){
+      advice = `<div class="goal-advice-text">
+        🏆 <span class="goal-advice-sum">Цель достигнута!</span><br>
+        Накоплено ${fmt(have)} из ${fmt(goal)}. Можно тратить на мечту 🎉
+      </div>`;
+    } else {
+      const canSave = Math.max(0, Math.round(lastFree * pctSave / 100));   // сколько реально можем отложить
+      const mLeft   = monthsToDeadline(a.deadline);
+
+      let lines = [];
+
+      // ── Вариант 1: есть дедлайн ──
+      if(mLeft !== null){
+        if(mLeft <= 0){
+          lines.push(`<span class="goal-advice-bad">⏰ Срок вышел!</span>
+            Не хватает ${fmt(left)}. Сдвинь дату или внеси остаток.`);
+        } else {
+          const needPerMonth = Math.ceil(left / mLeft);
+          lines.push(`До цели <b>${mLeft}</b> ${monthWord(mLeft)} —
+            нужно откладывать <span class="goal-advice-sum">${fmt(needPerMonth)}/мес</span>`);
+
+          if(lastFree <= 0){
+            lines.push(`<span class="goal-advice-bad">⚠️ Свободных денег нет</span> — этот месяц пропускаем.`);
+          } else if(canSave >= needPerMonth){
+            lines.push(`✅ Из свободных ${fmt(lastFree)} можно отложить
+              <span class="goal-advice-sum">${fmt(canSave)}</span> — успеваешь с запасом!`);
+          } else {
+            const realMonths = canSave > 0 ? Math.ceil(left / canSave) : null;
+            lines.push(`<span class="goal-advice-warn">⚠️ Не хватает темпа.</span>
+              Можешь отложить ${fmt(canSave)} (${pctSave}% свободных).` +
+              (realMonths ? ` При таком темпе цель через <b>${realMonths}</b> ${monthWord(realMonths)}.` : ''));
+          }
+        }
+      }
+      // ── Вариант 2: без дедлайна ──
+      else {
+        if(lastFree <= 0){
+          lines.push(`<span class="goal-advice-bad">⚠️ Свободных денег нет</span> — откладывать нечего.`);
+        } else {
+          lines.push(`Рекомендую отложить <span class="goal-advice-sum">${fmt(canSave)}</span>
+            (${pctSave}% от свободных ${fmt(lastFree)})`);
+          const m = canSave > 0 ? Math.ceil(left / canSave) : null;
+          if(m) lines.push(`📈 При таком темпе цель через <b>${m}</b> ${monthWord(m)}.`);
+        }
+      }
+
+      // 📊 реальный темп из истории
+      if(pace > 0){
+        const paceMonths = Math.ceil(left / pace);
+        lines.push(`📊 Твой фактический темп: <b>${fmt(pace)}/мес</b> →
+          цель через ~${paceMonths} ${monthWord(paceMonths)}.`);
+      }
+
+      advice = `<div class="goal-advice-text">${lines.join('<br>')}</div>`;
+    }
+
+    // 💰 кнопка быстрого пополнения
+    const canSaveNow = Math.max(0, Math.round(lastFree * pctSave / 100));
+    const quickBtn = (!done && canSaveNow > 0)
+      ? `<button class="goal-quick-btn" onclick="event.stopPropagation();quickAddToGoal('${a.id}',${canSaveNow})">
+           💰 Отложить ${fmt(canSaveNow)} прямо сейчас
+         </button>`
+      : '';
+
+    // 📅 подпись дедлайна
+    const dl = a.deadline
+      ? '📅 до ' + new Date(a.deadline).toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:'numeric'})
+      : 'без срока';
+
+    const card = document.createElement('div');
+    card.className = 'goal-card' + (done ? ' done' : '');
+    card.onclick = ()=> openSavingsAccount(i);
+    card.innerHTML = `
+      <div class="goal-top">
+        <div class="goal-icon">${a.icon || '🎯'}</div>
+        <div style="flex:1;min-width:0">
+          <div class="goal-name">${a.name}</div>
+          <div class="goal-sub">${dl} • откладываем ${pctSave}%</div>
+        </div>
+        <div class="goal-pct-big">${pct}%</div>
+      </div>
+
+      <div class="goal-bar"><div class="goal-fill" style="width:${pct}%"></div></div>
+      <div class="goal-nums">
+        <span class="goal-have">${fmt(have)}</span>
+        <span class="goal-need">осталось ${fmt(left)} из ${fmt(goal)}</span>
+      </div>
+
+      <div class="goal-advice">
+        <div class="goal-advice-title">💡 СОВЕТ</div>
+        ${advice}
+      </div>
+      ${quickBtn}`;
+    box.appendChild(card);
+  });
+}
+
+// правильное слово: 1 месяц, 2 месяца, 5 месяцев
+function monthWord(n){
+  const a = n % 10, b = n % 100;
+  if(a===1 && b!==11) return 'месяц';
+  if(a>=2 && a<=4 && (b<10 || b>=20)) return 'месяца';
+  return 'месяцев';
+}
+
+// 💰 быстрое пополнение копилки одним тапом
+function quickAddToGoal(accId, sum){
+  const acc = savingsAccounts.find(a=>a.id===accId);
+  if(!acc) return;
+  if(!confirm(`Отложить ${fmt(sum)} в «${acc.name}»?\n\n` +
+              `Баланс копилки станет ${fmt((Number(acc.balance)||0) + sum)}`)) return;
+
+  // создаём операцию пополнения
+  savingsOps.push({
+    id: 'op_'+Date.now(),
+    type: 'in',
+    accountId: accId,
+    sum: sum,
+    date: todayKey(),
+    note: 'Отложил на мечту 🎯'
+  });
+  // 🔑 увеличиваем баланс счёта
+  acc.balance = (Number(acc.balance)||0) + sum;
+
+  saveSavingsOpsData();
+  saveSavingsAccounts();
+  renderSavings();
+  alert(`✅ Отложено ${fmt(sum)}!\nДо цели осталось ${fmt(Math.max(0, Number(acc.goal) - acc.balance))}`);
+}
+
+// 🎯 показать/скрыть поля копилки в модалке
+function toggleGoalFields(){
+  const isGoal = document.getElementById('savAccType').value === 'goal';
+  document.getElementById('goalFieldsWrap').style.display = isGoal ? 'block' : 'none';
+}
 
 // ── РЕНДЕР ВКЛАДКИ ──────────────────────────────────────────────────────────
 function renderSavings(){
   const year = current.getFullYear(), month = current.getMonth();
   document.getElementById('savingsMonthTitle').textContent = monthNames[month] + ' ' + year;
 
-  // Счета
+  renderGoals();   // 🎯 сначала рисуем копилки
+
+  // Счета (копилки показываем отдельно — здесь их пропускаем)
   const accBox = document.getElementById('savingsAccountsList');
   accBox.innerHTML = '';
-  if(savingsAccounts.length === 0){
+  const plainAccounts = savingsAccounts.filter(a => !(Number(a.goal) > 0));
+  if(plainAccounts.length === 0){
     accBox.innerHTML = '<div class="pay-item"><span class="pmeta">Добавь первый счёт 🏦</span></div>';
   } else {
-    savingsAccounts.forEach((a, i)=>{
+    plainAccounts.forEach((a)=>{
+      const i = savingsAccounts.indexOf(a);
       const card = document.createElement('div');
       card.className = 'savings-account-card';
       card.style.borderLeftColor = savAccTypeColors[a.type] || '#0a84ff';
@@ -3886,28 +4364,38 @@ function renderSavings(){
 // ── МОДАЛКА СЧЁТА ────────────────────────────────────────────────────────────
 let editSavAccIndex = null;
 
-function openSavingsAccount(i=null){
+function openSavingsAccount(i=null, asGoal=false){
   editSavAccIndex = i;
   const isEdit = i !== null;
-  document.getElementById('savAccTitle').textContent = isEdit ? '✏️ Редактировать счёт' : '🏦 Новый счёт';
+  document.getElementById('savAccTitle').textContent =
+    isEdit ? '✏️ Редактировать' : (asGoal ? '🎯 Новая копилка' : '🏦 Новый счёт');
   document.getElementById('savAccDeleteBtn').style.display = isEdit ? 'block' : 'none';
+
   if(isEdit){
     const a = savingsAccounts[i];
-    document.getElementById('savAccIcon').value    = a.icon    || '';
-    document.getElementById('savAccName').value    = a.name    || '';
-    document.getElementById('savAccType').value    = a.type    || 'deposit';
-    document.getElementById('savAccBalance').value = a.balance || '';
-    document.getElementById('savAccRate').value    = a.rate    || '';
-    document.getElementById('savAccNote').value    = a.note    || '';
+    document.getElementById('savAccIcon').value     = a.icon     || '';
+    document.getElementById('savAccName').value     = a.name     || '';
+    document.getElementById('savAccType').value     = a.type     || 'deposit';
+    document.getElementById('savAccBalance').value  = a.balance  || '';
+    document.getElementById('savAccRate').value     = a.rate     || '';
+    document.getElementById('savAccNote').value     = a.note     || '';
+    document.getElementById('savAccGoal').value     = a.goal     || '';
+    document.getElementById('savAccDeadline').value = a.deadline || '';
+    document.getElementById('savAccPct').value      = a.savePct  || 30;
   } else {
-    document.getElementById('savAccIcon').value    = '';
-    document.getElementById('savAccName').value    = '';
-    document.getElementById('savAccType').value    = 'deposit';
-    document.getElementById('savAccBalance').value = '';
-    document.getElementById('savAccRate').value    = '';
-    document.getElementById('savAccNote').value    = '';
+    document.getElementById('savAccIcon').value     = asGoal ? '🎯' : '';
+    document.getElementById('savAccName').value     = '';
+    document.getElementById('savAccType').value     = asGoal ? 'goal' : 'deposit';
+    document.getElementById('savAccBalance').value  = '';
+    document.getElementById('savAccRate').value     = '';
+    document.getElementById('savAccNote').value     = '';
+    document.getElementById('savAccGoal').value     = '';
+    document.getElementById('savAccDeadline').value = '';
+    document.getElementById('savAccPct').value      = 30;
   }
-  document.getElementById('savAccBalHint').textContent = '';
+  document.getElementById('savAccBalHint').textContent  = '';
+  document.getElementById('savAccGoalHint').textContent = '';
+  toggleGoalFields();
   document.getElementById('savingsAccountOverlay').classList.add('show');
 }
 
@@ -3915,16 +4403,24 @@ function closeSavingsAccount(){ document.getElementById('savingsAccountOverlay')
 
 function saveSavingsAccount(){
   const name = document.getElementById('savAccName').value.trim();
-  if(!name){ alert('Впиши название счёта 🏦'); return; }
+  if(!name){ alert('Впиши название 🏦'); return; }
   const balance = calcSum(document.getElementById('savAccBalance').value);
+  const goal    = calcSum(document.getElementById('savAccGoal').value);
+  const type    = document.getElementById('savAccType').value;
+
+  if(type === 'goal' && !goal){ alert('Впиши сумму цели 🎯'); return; }
+
   const a = {
-    id:      editSavAccIndex !== null ? savingsAccounts[editSavAccIndex].id : ('sav_'+Date.now()),
-    icon:    document.getElementById('savAccIcon').value.trim(),
+    id:       editSavAccIndex !== null ? savingsAccounts[editSavAccIndex].id : ('sav_'+Date.now()),
+    icon:     document.getElementById('savAccIcon').value.trim(),
     name,
-    type:    document.getElementById('savAccType').value,
-    balance: balance || 0,
-    rate:    document.getElementById('savAccRate').value,
-    note:    document.getElementById('savAccNote').value.trim()
+    type,
+    balance:  balance || 0,
+    rate:     document.getElementById('savAccRate').value,
+    note:     document.getElementById('savAccNote').value.trim(),
+    goal:     goal || 0,                                         // 🎯 цель
+    deadline: document.getElementById('savAccDeadline').value,    // 📅 дедлайн
+    savePct:  Number(document.getElementById('savAccPct').value) || 30
   };
   if(editSavAccIndex !== null) savingsAccounts[editSavAccIndex] = a;
   else savingsAccounts.push(a);
