@@ -79,6 +79,32 @@
   }
   .summary .sub { font-size: 14px; color:#8e8e93; margin-top:6px; }
 
+  .balance-summary {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 20px 16px;
+  }
+  .balance-summary .balance-block { min-width: 0; padding-right: 14px; }
+  .balance-summary .balance-block + .balance-block {
+    border-left: 1px solid #3a3a3c;
+    padding: 0 0 0 14px;
+  }
+  .balance-summary .balance-label {
+    color: #c7c7cc;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.3;
+    min-height: 2.6em;
+    margin-bottom: 8px;
+  }
+  .balance-summary .big {
+    font-size: clamp(18px, 5vw, 36px);
+    line-height: 1.2;
+    letter-spacing: -.5px;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+
   /* Карточки-цифры */
   .stat {
     background:#1c1c1e; border-radius:16px; padding:16px 18px; margin-bottom:10px;
@@ -609,14 +635,15 @@
     <button onclick="changeMonth(1)">›</button>
   </div>
 
-  <div class="summary">
-    <div class="big" id="freeMoney">0 ₽</div>
-    <div class="sub" id="freeSub">Свободные деньги в этом месяце</div>
-
-    <div style="height:1px;background:#3a3a3c;margin:16px 0"></div>
-
-    <div class="big" id="pocketMoney" style="font-size:30px">0 ₽</div>
-    <div class="sub">💵 В кармане сейчас</div>
+  <div class="summary balance-summary">
+    <div class="balance-block">
+      <div class="balance-label" id="freeMoneyLabel">Свободные деньги</div>
+      <div class="big" id="freeMoney" aria-labelledby="freeMoneyLabel">0 ₽</div>
+    </div>
+    <div class="balance-block">
+      <div class="balance-label" id="pocketMoneyLabel">В кармане</div>
+      <div class="big" id="pocketMoney" aria-labelledby="pocketMoneyLabel">0 ₽</div>
+    </div>
   </div>
 
   <div class="stat"><span class="label" id="dEarnLabel">Заработок за месяц</span><span class="val green" id="dEarn">0 ₽</span></div>
@@ -629,6 +656,11 @@
   <div class="stat" onclick="openPayouts()" style="cursor:pointer">
     <span class="label">Директор должен ›</span>
     <span class="val orange" id="dOwed">0 ₽</span>
+  </div>
+
+  <div class="stat" onclick="openPayouts('freelance')" style="cursor:pointer">
+    <span class="label">Долг фриланс ›</span>
+    <span class="val orange" id="dFreelanceOwed">0 ₽</span>
   </div>
 
   <div class="stat" onclick="openReimburseModal()" style="cursor:pointer">
@@ -892,6 +924,7 @@
   <div class="modal">
     <h2>💸 Поступления денег</h2>
     <div class="stat"><span class="label">Директор должен сейчас</span><span class="val orange" id="poOwed">0 ₽</span></div>
+    <div class="stat"><span class="label">Долг фриланс сейчас</span><span class="val orange" id="poFreelanceOwed">0 ₽</span></div>
     <h3>История выплат</h3>
       <div id="payoutsList"></div>
     <div class="entry-card">
@@ -916,7 +949,7 @@
   <div class="modal">
     <h2 id="ppTitle">✅ Оплата</h2>
     <div class="entry-card">
-      <label>Сколько заплатил по факту ₽</label>
+      <label id="ppSumLabel">Сколько заплатил по факту ₽</label>
       <input id="ppSum" type="text" placeholder="10000">
       <div class="pmeta" style="font-size:12px;color:#8e8e93;margin-top:6px" id="ppPlanHint"></div>
       <div class="switch-row">
@@ -937,7 +970,7 @@
           <span class="slider"></span>
         </label>
       </div>
-      <div class="pmeta" style="font-size:12px;color:#8e8e93;margin-top:6px">
+      <div id="ppRememberHint" class="pmeta" style="font-size:12px;color:#8e8e93;margin-top:6px">
         Дальше галочка «оплачено» сработает сразу, без вопросов ⚡
       </div>
     </div>
@@ -1310,6 +1343,29 @@
 
 <script>
 let RATE = Number(localStorage.getItem('financeRate') || 10000);
+if(!Number.isFinite(RATE) || RATE <= 0) RATE = 10000;
+
+// Данные остаются обычным текстом; экранируем только при вставке в HTML.
+function escapeHTML(value){
+  return String(value ?? '').replace(/[&<>"']/g, c => ({
+    '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
+  })[c]);
+}
+function safeColor(value){
+  return /^#[0-9a-f]{6}$/i.test(String(value)) ? value : '#ff9f0a';
+}
+function safeImageURL(value){
+  const url = String(value || '').trim();
+  return /^(https?:\/\/|data:image\/(png|jpeg|gif|webp);base64,)/i.test(url) ? url : '';
+}
+function safeWebURL(value){
+  const raw = String(value || '').trim();
+  if(!raw) return '';
+  try{
+    const url = new URL(/^https?:\/\//i.test(raw) ? raw : 'https://' + raw);
+    return ['http:', 'https:'].includes(url.protocol) ? url.href : '';
+  }catch(e){ return ''; }
+}
 
 // 🛡️ безопасная запись в localStorage (память может кончиться!)
 let lsWarned = false;
@@ -1418,7 +1474,7 @@ function saveManagers(){ saveLS('financeManagers', managers); }
 // найти цвет менеджера по имени
 function managerColor(name){
   const m = managers.find(x => x.name === name);
-  return m ? m.color : '#ff9f0a'; // если не нашли — оранжевый по умолчанию
+  return safeColor(m && m.color);
 }
 
 // #0a84ff -> rgba(10,132,255, 0.18) — делаем цвет полупрозрачным для фона
@@ -1437,9 +1493,16 @@ const monthNames = ['Январь','Февраль','Март','Апрель','�
   'Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
 
 // ===== Расчёты одной записи =====
+function entryRate(e){
+  const rate = Number(e.rate);
+  return Number.isFinite(rate) && rate > 0 ? rate : RATE;
+}
+function rememberShiftRates(entries){
+  entries.forEach(e=>{ if(e.type==='shift') e.rate = entryRate(e); });
+}
 function calcEntry(e){
   if (e.type==='freelance') return Number(e.sum)||0;
-  const base = e.onShift ? RATE*(Number(e.coef)||1) : 0;
+  const base = e.onShift ? entryRate(e)*(Number(e.coef)||1) : 0;
   return base + (Number(e.manager)||0);
 }
 function calcExpenses(e){
@@ -1468,7 +1531,7 @@ function refresh(){
   const year=current.getFullYear(), month=current.getMonth();// --- заработок и расходы месяца (зарплата сдвинута на след. месяц) ---
    // деньги за работу ПРОШЛОГО месяца показываем в ТЕКУЩЕМ
   let earn=0, expenses=0, count=0;
-  let mRenta=0, mManager=0;   // для трёх плиток
+  let mRenta=0, mManager=0, shiftsRaw=0;   // для трёх плиток
 
   // вычисляем "предыдущий месяц" относительно выбранного
   let earnYear = year, earnMonth = month - 1;
@@ -1492,7 +1555,10 @@ function refresh(){
         expenses += calcExpenses(e);
         count += 1;
         if(e.type==='shift'){
-          if(e.onShift) mRenta += RATE*(Number(e.coef)||1); // ставка × коэф
+          if(e.onShift){
+            mRenta += entryRate(e)*(Number(e.coef)||1);
+            shiftsRaw += Number(e.coef)||1;
+          }
           mManager += Number(e.manager)||0;                 // менеджерские
         }
       });
@@ -1544,40 +1610,12 @@ function refresh(){
     }
   });  
 
-    // --- директор должен = только за СОЗРЕВШИЕ месяцы (сдвиг зарплаты!) ---
-  // зарплата приходит на месяц позже: за август заплатят в сентябре
-  // → считаем только по ПРОШЛЫЙ месяц включительно (август ещё не «созрел»)
-  const realNow = new Date();
-  let stopYear = realNow.getFullYear();
-  let stopMonth = realNow.getMonth() - 1;   // 🔑 минус месяц (сдвиг зарплаты)
-  if(stopMonth < 0){ stopMonth = 11; stopYear -= 1; }  // январь → декабрь прошлого года
-
-  let totalEarn=0, totalExp=0;
-  for(const key in data){
-    const [ky, km] = key.split('-').map(Number);   // km: 1-12
-    // считаем только записи ДО конца ПРОШЛОГО месяца (созревшие деньги)
-    const isMatured = (ky < stopYear) || (ky === stopYear && (km-1) <= stopMonth);
-    if(!isMatured) continue;   // ещё не созрело (текущий/будущий месяц) — пропускаем ⛔
-    data[key].forEach(e=>{ totalEarn+=calcEntry(e); totalExp+=calcExpenses(e); });
-  }
-  // 🛡️ долг директора гасят ТОЛЬКО его выплаты (фриланс/подарки — не в счёт)
-  const isDirector = p => !p.fromDebt && (p.source===undefined || p.source==='director');
-  const totalPaidOut = payouts.reduce((s,p)=> s + (isDirector(p) ? (Number(p.sum)||0) : 0), 0);
-  const owed = totalEarn + totalExp - totalPaidOut;
+  const balances = earnedBalances();
+  const {totalEarn, totalPaidOut, owed, freelanceOwed} = balances;
 
     // 💼 возмещаемые расходы (траты, которые вернёт директор)
   const toReimburse = spends.reduce((s,x)=> s + (x.reimburse ? (Number(x.sum)||0) : 0), 0);
   document.getElementById('dReimburse').textContent = fmt(toReimburse);
-
-  // 🛡️ траты, созданные из платежей, не вычитаем ещё раз (они уже в paySum)
-  let spendSumOwn = 0;
-  spends.forEach(s=>{
-    if(!s.date || s.fromPay) return;
-    const d = new Date(s.date);
-    if(d.getFullYear()===year && d.getMonth()===month) spendSumOwn += Number(s.sum)||0;
-  });
-  // 🛡️ долг не вычитаем из «свободных» — он станет тратой, когда вернёшь
-  const free = earn - paySum - plannedSum - spendSumOwn;
 
     // 💵 В КАРМАНЕ = стартовый баланс + всё что выплатил директор − все траты − ВСЕ ОПЛАЧЕННЫЕ ПЛАТЕЖИ
   const allPaidOut = payouts.reduce((s,p)=> s + (Number(p.sum)||0), 0);   // всё что пришло
@@ -1600,14 +1638,15 @@ function refresh(){
   });
   
   const pocket = startBalance + allPaidOut - allSpends - allPaidPlanned;
+  // Траты и оплаченные обязательства уже учтены в кармане.
+  // Вычитаем только остаток платежей выбранного месяца и открытые долги.
+  const free = pocket + owed + freelanceOwed - oblLeft - debtIOwe;
 
   
   // --- обновляем дашборд ---
   const freeEl=document.getElementById('freeMoney');
   freeEl.textContent = fmt(free);
   freeEl.classList.toggle('neg', free<0);
-  document.getElementById('freeSub').textContent =
-  free<0 ? 'Не хватает — стоит взять смену' : 'Свободные деньги в этом месяце';
   // 💵 показываем деньги в кармане
   const pocketEl = document.getElementById('pocketMoney');
   pocketEl.textContent = fmt(pocket);
@@ -1627,6 +1666,7 @@ function refresh(){
   }
   document.getElementById('dSpend').textContent = fmt(spendSum);   // 💸 траты
   document.getElementById('dOwed').textContent = fmt(owed);
+  document.getElementById('dFreelanceOwed').textContent = fmt(freelanceOwed);
   document.getElementById('dTotalEarn').textContent = fmt(totalEarn);
   document.getElementById('dPaidOut').textContent = fmt(totalPaidOut);
     // 💰 поступления этого месяца с разбивкой по источникам
@@ -1646,7 +1686,7 @@ function refresh(){
     Object.keys(incByCat).sort((a,b)=>incByCat[b]-incByCat[a]).map(k=>{
       const c = incomeCat(k);
       return `<div style="display:flex;justify-content:space-between;font-size:13px;color:#8e8e93;padding:2px 0">
-        <span>${c.icon} ${c.name}</span><span style="color:#30d158;font-weight:600">${fmt(incByCat[k])}</span></div>`;
+        <span>${escapeHTML(c.icon)} ${escapeHTML(c.name)}</span><span style="color:#30d158;font-weight:600">${fmt(incByCat[k])}</span></div>`;
     }).join('');
   document.getElementById('dashMonthTitle').textContent = monthNames[month]+' '+year;
 
@@ -1655,8 +1695,7 @@ function refresh(){
   renderPlanned(year, month+1);   // 🗓️ разовые платежи (month+1: у нас месяцы 0-11)
 
    // --- три плитки статистики месяца ---
-   // смены = деньги ÷ ставка, оставляем до 2 знаков, лишние нули убираем
-  const shiftsRaw = mRenta / RATE;
+   // Суммируем коэффициенты: у смен могут быть разные ставки.
   const shiftsCount = parseFloat(shiftsRaw.toFixed(2));
   document.getElementById('tileRenta').textContent   = fmt(mRenta);
    // для дробного числа всегда "смен", для целого — правильное склонение
@@ -1689,7 +1728,7 @@ function openSpend(i=null){
   document.getElementById('spendDeleteBtn').style.display = isEdit ? 'block' : 'none';
 
   const sel = document.getElementById('spCat');
-  sel.innerHTML = spendCats.map(c=>`<option value="${c.name}">${c.icon} ${c.name}</option>`).join('');
+  sel.innerHTML = spendCats.map(c=>`<option value="${escapeHTML(c.name)}">${escapeHTML(c.icon)} ${escapeHTML(c.name)}</option>`).join('');
 
   if(isEdit){
     const s = spends[i];
@@ -1774,10 +1813,10 @@ function renderReimburseList(){
 
     item.innerHTML = `
       <div style="flex:1">
-        <div class="pname">${cat.icon} ${cat.name} <span style="font-size:12px;color:#8e8e93;font-weight:400">(${dStr})</span></div>
-        <div class="pmeta">${subPart}${notePart}</div>
+        <div class="pname">${escapeHTML(cat.icon)} ${escapeHTML(cat.name)} <span style="font-size:12px;color:#8e8e93;font-weight:400">(${dStr})</span></div>
+        <div class="pmeta">${escapeHTML(subPart)}${escapeHTML(notePart)}</div>
         <div style="font-size:11px;margin-top:4px;color:${isLinked ? '#30d158' : '#ff9f0a'};font-weight:600">
-          ${shiftInfo}
+          ${escapeHTML(shiftInfo)}
         </div>
       </div>
       <div class="psum" style="color:#ff9f0a">${fmt(Number(s.sum)||0)}</div>
@@ -1799,9 +1838,9 @@ function renderIncCats(){
     item.className = 'pay-item';
     item.innerHTML =
       `<div style="display:flex;align-items:center;gap:10px;flex:1">
-         <span style="font-size:22px">${c.icon}</span>
+         <span style="font-size:22px">${escapeHTML(c.icon)}</span>
          <div style="flex:1">
-           <div class="pname">${c.name}</div>
+           <div class="pname">${escapeHTML(c.name)}</div>
            <div class="pmeta">${c.id==='director'?'🛡️ основной':'записей: '+used}</div>
          </div>
        </div>
@@ -1854,7 +1893,7 @@ function delIncomeCat(i){
 }
 // ⚙️ настройки авто-трат
 function openAuto(){
-  const opts = spendCats.map(c=>`<option value="${c.name}">${c.icon} ${c.name}</option>`).join('');
+  const opts = spendCats.map(c=>`<option value="${escapeHTML(c.name)}">${escapeHTML(c.icon)} ${escapeHTML(c.name)}</option>`).join('');
   document.getElementById('acTaxi').innerHTML = opts;
   document.getElementById('acExp').innerHTML  = opts;
   document.getElementById('acOn').checked = !!autoCats.on;
@@ -1998,6 +2037,7 @@ function fmtShort(n){
 // 📦 собрать все данные в один объект
 function collectBackup(){
   return {
+    financeRate: RATE,
     financeData: data,
     financePays: pays,
     financePlanned: plannedPays,        // 🗓️ разовые платежи
@@ -2064,7 +2104,11 @@ function exportCSV(){
 
 // 📥 разложить бэкап по переменным и сохранить
 function applyBackup(backup){
+  const restoredRate = backup.financeRate === undefined ? RATE : Number(backup.financeRate);
+  if(!Number.isFinite(restoredRate) || restoredRate <= 0) throw new Error('Некорректная ставка в копии');
+  RATE = restoredRate;
   data        = backup.financeData     || {};
+  Object.values(data).forEach(rememberShiftRates);
   pays        = backup.financePays     || [];
   plannedPays = backup.financePlanned  || [];
   payouts     = backup.financePayouts  || [];
@@ -2084,6 +2128,8 @@ function applyBackup(backup){
   saveSpends(); saveSpendCats(); saveSpendLimits(); saveDebts();
   saveStartBalance(); saveAutoCats(); saveIncomeCats(); saveWishItems();
   saveSavingsAccounts(); saveSavingsOpsData();
+  saveLS('financeRate', String(RATE));
+  refresh();
 }
 
 // 💾 АВТО-БЭКАП: раз в 7 дней тихо складываем копию внутрь браузера
@@ -2194,8 +2240,8 @@ function renderPays(year,month){
     // левая часть (клик — редактировать) + правая (сумма + галочка)
       item.innerHTML=`
       <div style="flex:1" onclick="openPay(${i})">
-        <div class="pname">${p.name||'Без названия'} ${isPaid?'✅':''}</div>
-        <div class="pmeta">${meta}</div>
+        <div class="pname">${escapeHTML(p.name||'Без названия')} ${isPaid?'✅':''}</div>
+        <div class="pmeta">${escapeHTML(meta)}</div>
         ${dueBadge}
       </div>
       <div style="display:flex;align-items:center;gap:12px">
@@ -2263,8 +2309,8 @@ function renderPlanned(year, month){
 
     item.innerHTML=`
       <div style="flex:1" onclick="openPlanned(${realIndex})">
-        <div class="pname">${p.name||'Без названия'} ${p.paid?'✅':''}</div>
-        <div class="pmeta">${plMeta}</div>
+        <div class="pname">${escapeHTML(p.name||'Без названия')} ${p.paid?'✅':''}</div>
+        <div class="pmeta">${escapeHTML(plMeta)}</div>
         ${dueBadge}
       </div>
       <div style="display:flex;align-items:center;gap:12px">
@@ -2350,7 +2396,7 @@ function renderCalendar(year,month,earn,count){
       : '';
 
     d.innerHTML=`<div class="num">${day}</div>`+
-      (placeText?`<div class="place">${placeText}</div>`:'')+
+      (placeText?`<div class="place">${escapeHTML(placeText)}</div>`:'')+
       (dayEarn?`<div class="money">${fmtShort(dayEarn)}</div>`:'');
     cal.appendChild(d);
   }
@@ -2405,7 +2451,7 @@ function openDay(key,day,month,year){
   renderEntries(); document.getElementById('overlay').classList.add('show');
 }
 function addEntry(type){
-    if(type==='shift') tempEntries.push({type:'shift',place:'',name:'',onShift:true,coef:1,manager:'',taxiTo:'',taxiFrom:'',expenses:''});
+    if(type==='shift') tempEntries.push({type:'shift',rate:RATE,place:'',name:'',onShift:true,coef:1,manager:'',taxiTo:'',taxiFrom:'',expenses:''});
   else tempEntries.push({type:'freelance',name:'',sum:''});
   renderEntries();
 }
@@ -2420,29 +2466,29 @@ function renderEntries(){
   <strong>Смена RentaPlazma</strong>
   <button class="del-x" onclick="delEntry(${i})">✕</button></div>
          <label>Площадка</label>
-        <input value="${e.place||''}" placeholder="Название площадки" oninput="upd(${i},'place',this.value)">
+        <input value="${escapeHTML(e.place||'')}" placeholder="Название площадки" oninput="upd(${i},'place',this.value)">
           <label>Менеджер</label>
         <select onchange="upd(${i},'name',this.value)">
           <option value="">— выбери менеджера —</option>
-          ${managers.map(m=>`<option value="${m.name}" ${e.name===m.name?'selected':''}>${m.name}</option>`).join('')}
+          ${managers.map(m=>`<option value="${escapeHTML(m.name)}" ${e.name===m.name?'selected':''}>${escapeHTML(m.name)}</option>`).join('')}
         </select>
-        <div class="switch-row"><span>Выхожу на смену (ставка ${RATE.toLocaleString('ru-RU')} ₽)</span>
+        <div class="switch-row"><span>Выхожу на смену (ставка ${entryRate(e).toLocaleString('ru-RU')} ₽)</span>
           <label class="switch"><input type="checkbox" ${e.onShift?'checked':''} onchange="upd(${i},'onShift',this.checked)"><span class="slider"></span></label></div>
         <div class="row">
-          <div><label>Коэффициент</label><input type="number" step="0.05" value="${e.coef}" oninput="upd(${i},'coef',this.value)" ${e.onShift?'':'disabled'}></div>
-          <div><label>Менеджерские ₽</label><input type="number" value="${e.manager}" oninput="upd(${i},'manager',this.value)"></div></div>
+          <div><label>Коэффициент</label><input type="number" step="0.05" value="${escapeHTML(e.coef)}" oninput="upd(${i},'coef',this.value)" ${e.onShift?'':'disabled'}></div>
+          <div><label>Менеджерские ₽</label><input type="number" value="${escapeHTML(e.manager)}" oninput="upd(${i},'manager',this.value)"></div></div>
         <div class="row">
-          <div><label>Такси до ₽</label><input type="number" value="${e.taxiTo}" oninput="upd(${i},'taxiTo',this.value)"></div>
-          <div><label>Такси от ₽</label><input type="number" value="${e.taxiFrom}" oninput="upd(${i},'taxiFrom',this.value)"></div></div>
+          <div><label>Такси до ₽</label><input type="number" value="${escapeHTML(e.taxiTo)}" oninput="upd(${i},'taxiTo',this.value)"></div>
+          <div><label>Такси от ₽</label><input type="number" value="${escapeHTML(e.taxiFrom)}" oninput="upd(${i},'taxiFrom',this.value)"></div></div>
         <label>Расходы на площадке ₽</label>
-        <input type="number" value="${e.expenses}" oninput="upd(${i},'expenses',this.value)">
+        <input type="number" value="${escapeHTML(e.expenses)}" oninput="upd(${i},'expenses',this.value)">
         <div class="entry-calc">Заработок: ${fmt(calcEntry(e))} • расходы к возврату: ${fmt(calcExpenses(e))}</div>`;
     } else {
       card.innerHTML=`
        <div class="entry-head">
   <strong>Фриланс</strong><button class="del-x" onclick="delEntry(${i})">✕</button></div>
-        <label>Название</label><input value="${e.name}" oninput="upd(${i},'name',this.value)">
-        <label>Сумма ₽</label><input type="number" value="${e.sum}" oninput="upd(${i},'sum',this.value)">
+        <label>Название</label><input value="${escapeHTML(e.name)}" oninput="upd(${i},'name',this.value)">
+        <label>Сумма ₽</label><input type="number" value="${escapeHTML(e.sum)}" oninput="upd(${i},'sum',this.value)">
         <div class="entry-calc">Заработок: ${fmt(calcEntry(e))}</div>`;
     }
     box.appendChild(card);
@@ -2461,6 +2507,7 @@ function upd(i,field,val){
   }
 }
 function saveDay(){
+  rememberShiftRates(tempEntries);
   if(tempEntries.length===0) delete data[openDateKey];
   else data[openDateKey]=tempEntries;
   saveData(); closeModal(); refresh();
@@ -2645,7 +2692,7 @@ function openPayPaid(index, monthKey){
   document.getElementById('ppRemember').checked = false;
   // список категорий
   const sel = document.getElementById('ppCat');
-  sel.innerHTML = spendCats.map(c=>`<option value="${c.name}">${c.icon} ${c.name}</option>`).join('');
+  sel.innerHTML = spendCats.map(c=>`<option value="${escapeHTML(c.name)}">${escapeHTML(c.icon)} ${escapeHTML(c.name)}</option>`).join('');
   togglePpCat();
   document.getElementById('payPaidOverlay').classList.add('show');
 }
@@ -2661,15 +2708,21 @@ function openPlannedPaid(i){
   document.getElementById('ppMakeSpend').checked = !!p.autoSpend;
   document.getElementById('ppRemember').checked = false;
   const sel = document.getElementById('ppCat');
-  sel.innerHTML = spendCats.map(c=>`<option value="${c.name}">${c.icon} ${c.name}</option>`).join('');
+  sel.innerHTML = spendCats.map(c=>`<option value="${escapeHTML(c.name)}">${escapeHTML(c.icon)} ${escapeHTML(c.name)}</option>`).join('');
   if(p.autoCat) sel.value = p.autoCat;
   togglePpCat();
   document.getElementById('payPaidOverlay').classList.add('show');
 }
 
 function togglePpCat(){
+  const debtMode=payPaidMode==='debt';
+  const incoming=debtMode && debts[payPaidIdx]?.type==='owe_me';
+  document.getElementById('ppSumLabel').textContent=incoming?'Сколько вернули по факту ₽':'Сколько заплатил по факту ₽';
+  document.getElementById('ppMakeSpend').closest('.switch-row').style.display=debtMode?'none':'';
+  document.getElementById('ppRemember').closest('.switch-row').style.display=debtMode?'none':'';
+  document.getElementById('ppRememberHint').style.display=debtMode?'none':'';
   document.getElementById('ppCatWrap').style.display =
-    document.getElementById('ppMakeSpend').checked ? 'block' : 'none';
+    !incoming && (debtMode || document.getElementById('ppMakeSpend').checked) ? 'block' : 'none';
 }
 
 function closePayPaid(){
@@ -2708,18 +2761,19 @@ function confirmPayPaid(){
   if(payPaidMode === 'debt'){
     const d = debts[payPaidIdx];
 
-    d.spendId = addDebtSpend(
-      d,
-      actual,
-      catName,
-      'Вернул долг: ' + (d.who || '')
-    );
-
-    d.paid = true;
-    d.actual = actual;
-
-    // 📅 Запоминаем дату закрытия долга
-    d.closedAt = todayKey();
+    if(!Number.isFinite(actual) || actual<=0 || Math.round(actual*100)>Math.round(debtRemaining(d)*100)){
+      alert('Сумма возврата должна быть больше нуля и не больше остатка долга.'); return;
+    }
+    d.repayments = debtReturns(d).slice();
+    if(d.type==='i_owe'){
+      d.repayments.push({spendId:addDebtSpend(d,actual,catName,'Вернул долг: '+(d.who||''))});
+    } else {
+      const id=addDebtPayout(d,actual);
+      payouts.find(p=>p.id===id).source='debt_back';
+      savePayouts();
+      d.repayments.push({payoutId:id});
+    }
+    updateDebtStatus(d);
 
     saveDebts();
     document.getElementById('payPaidOverlay').classList.remove('show');
@@ -2897,23 +2951,144 @@ function removePayoutById(id){
   if(i>=0){ payouts.splice(i,1); savePayouts(); }
 }
 
+function debtReturns(d){
+  if(Array.isArray(d.repayments)) return d.repayments;
+  if(d.spendId) return [{spendId:d.spendId}];
+  if(d.payoutId) return [{payoutId:d.payoutId}];
+  return [];
+}
+function debtReturned(d){
+  return debtReturns(d).reduce((sum,r)=>{
+    const t = r.spendId ? spends.find(s=>s.id===r.spendId) : payouts.find(p=>p.id===r.payoutId);
+    return sum + (Number(t?.sum)||0);
+  },0);
+}
+function debtRemaining(d){
+  if(d.paid && !Array.isArray(d.repayments)) return 0; // сохраняем старые вручную закрытые долги
+  return Math.max(0, Math.round(((Number(d.sum)||0)-debtReturned(d))*100)/100);
+}
+function updateDebtStatus(d){
+  d.actual = debtReturned(d);
+  d.paid = debtRemaining({...d, paid:false}) === 0;
+  if(d.paid){
+    const dates=debtReturns(d).map(r=>(r.spendId ? spends.find(s=>s.id===r.spendId) : payouts.find(p=>p.id===r.payoutId))?.date).filter(Boolean).sort();
+    d.closedAt = dates.at(-1) || todayKey();
+  } else delete d.closedAt;
+  d.spendId = debtReturns(d).findLast(r=>r.spendId)?.spendId || null;
+  d.payoutId = debtReturns(d).findLast(r=>r.payoutId)?.payoutId || null;
+}
+function clearDebtReturns(d){
+  for(const r of debtReturns(d)){
+    if(r.spendId) removeSpendById(r.spendId);
+    if(r.payoutId) removePayoutById(r.payoutId);
+  }
+  d.repayments=[]; d.spendId=null; d.payoutId=null;
+  updateDebtStatus(d);
+}
+
+// Правка долга сохраняет даты операций и уже состоявшийся возврат.
+function syncDebtEdit(old, d){
+  if(Array.isArray(old.repayments)){
+    const original = old.type==='i_owe' ? payouts.find(p=>p.id===old.inPayoutId) : spends.find(s=>s.id===old.outSpendId);
+    const returns = debtReturns(old).map(r=>r.spendId ? spends.find(s=>s.id===r.spendId) : payouts.find(p=>p.id===r.payoutId)).filter(Boolean).map(t=>({...t}));
+    if(old.type===d.type){
+      if(original){ original.sum=d.sum; original.note=d.type==='i_owe'?d.who:'Дал в долг: '+d.who; }
+      for(const r of debtReturns(d)){
+        const t=r.spendId?spends.find(s=>s.id===r.spendId):payouts.find(p=>p.id===r.payoutId);
+        if(t) t.note=d.type==='i_owe'?'Вернул долг: '+d.who:d.who;
+      }
+    } else {
+      const date=original?.date || todayKey();
+      clearDebtReturns(d);
+      if(old.inPayoutId) removePayoutById(old.inPayoutId);
+      if(old.outSpendId) removeSpendById(old.outSpendId);
+      delete d.inPayoutId; delete d.outSpendId;
+      if(d.type==='i_owe'){
+        d.inPayoutId=addDebtPayout(d,d.sum);
+        payouts.find(p=>p.id===d.inPayoutId).date=date;
+      } else {
+        d.outSpendId=addDebtSpend(d,d.sum,original?.cat,'Дал в долг: '+d.who);
+        spends.find(s=>s.id===d.outSpendId).date=date;
+      }
+      for(const t of returns){
+        if(d.type==='i_owe'){
+          const id=addDebtSpend(d,t.sum,t.cat,'Вернул долг: '+d.who);
+          spends.find(s=>s.id===id).date=t.date;
+          d.repayments.push({spendId:id});
+        } else {
+          const id=addDebtPayout(d,t.sum), p=payouts.find(p=>p.id===id);
+          p.date=t.date; p.source='debt_back';
+          d.repayments.push({payoutId:id});
+        }
+      }
+    }
+    updateDebtStatus(d); saveSpends(); savePayouts(); return;
+  }
+  const wasIOwe = old.type === 'i_owe';
+  const isIOwe = d.type === 'i_owe';
+  const original = wasIOwe
+    ? payouts.find(p=>p.id && p.id===old.inPayoutId)
+    : spends.find(s=>s.id && s.id===old.outSpendId);
+  const returned = wasIOwe
+    ? spends.find(s=>s.id && s.id===old.spendId)
+    : payouts.find(p=>p.id && p.id===old.payoutId);
+  const actual = old.actual !== undefined ? Number(old.actual)
+    : returned ? Number(returned.sum) : Number(old.sum);
+  if(d.paid) d.actual = actual;
+
+  if(wasIOwe === isIOwe){
+    if(original){
+      original.sum = d.sum;
+      original.note = isIOwe ? d.who : 'Дал в долг: ' + d.who;
+    }
+    // Изменение номинала долга не меняет сумму уже выполненного возврата.
+    if(returned) returned.note = isIOwe ? 'Вернул долг: ' + d.who : d.who;
+  } else {
+    // При смене направления переносим обе операции на нужную сторону учёта.
+    if(old.inPayoutId) removePayoutById(old.inPayoutId);
+    if(old.payoutId) removePayoutById(old.payoutId);
+    if(old.outSpendId) removeSpendById(old.outSpendId);
+    if(old.spendId) removeSpendById(old.spendId);
+    delete d.inPayoutId; delete d.outSpendId;
+    delete d.spendId; delete d.payoutId;
+    if(isIOwe){
+      d.inPayoutId = addDebtPayout(d, d.sum);
+      payouts.find(p=>p.id===d.inPayoutId).date = original?.date || todayKey();
+      if(d.paid){
+        d.spendId = addDebtSpend(d, actual, returned?.cat, 'Вернул долг: ' + d.who);
+        spends.find(s=>s.id===d.spendId).date = returned?.date || d.closedAt || todayKey();
+      }
+    } else {
+      d.outSpendId = addDebtSpend(d, d.sum, original?.cat, 'Дал в долг: ' + d.who);
+      spends.find(s=>s.id===d.outSpendId).date = original?.date || todayKey();
+      if(d.paid){
+        d.payoutId = addDebtPayout(d, actual);
+        const p = payouts.find(p=>p.id===d.payoutId);
+        p.date = returned?.date || d.closedAt || todayKey();
+        p.source = 'debt_back';
+      }
+    }
+  }
+  savePayouts(); saveSpends();
+}
+
 function saveDebt(){
   const who = document.getElementById('debtWho').value.trim();
   const sum = calcSum(document.getElementById('debtSum').value);
   if(!who){ alert('Впиши имя 👤'); return; }
-  if(!sum){ alert('Впиши сумму 💰'); return; }
+  if(!Number.isFinite(sum) || sum <= 0){ alert('Впиши положительную сумму 💰'); return; }
 
+  const old = editDebtIndex!==null ? debts[editDebtIndex] : null;
   const d = {
+    ...old,
     type: document.getElementById('debtType').value,   // i_owe | owe_me
     who:  who,
     sum:  sum,
     paid: (editDebtIndex!==null && debts[editDebtIndex].paid) || false
   };
   if(editDebtIndex!==null){
-    // 🔄 при редактировании сохраняем старые связи
-    const old = debts[editDebtIndex];
-    d.inPayoutId = old.inPayoutId; d.outSpendId = old.outSpendId;
-    d.spendId = old.spendId; d.payoutId = old.payoutId;
+    if(Array.isArray(old.repayments) && sum < debtReturned(old)){ alert('Сумма долга меньше уже возвращённой. Сначала исправь возвраты.'); return; }
+    syncDebtEdit(old, d);
     debts[editDebtIndex] = d;
   } else {
     // 💰 НОВЫЙ долг — сразу двигаем деньги
@@ -2933,6 +3108,7 @@ function deleteDebtCurrent(){
   if(editDebtIndex===null) return;
   if(!confirm('Удалить долг?\n\n⚠️ Связанные поступления и траты тоже удалятся.')) return;
   const d = debts[editDebtIndex];
+  clearDebtReturns(d);
   if(d.inPayoutId) removePayoutById(d.inPayoutId);   // 🤝 «мне дали»
   if(d.payoutId)   removePayoutById(d.payoutId);     // 📈 «мне вернули»
   if(d.outSpendId) removeSpendById(d.outSpendId);    // 🤲 «я дал»
@@ -2946,32 +3122,12 @@ function deleteDebtCurrent(){
 // галочка «вернул/вернули»
 function toggleDebtPaid(i, checked){
   const d = debts[i];
-  const sum = Number(d.sum)||0;
 
   if(checked){
-    if(d.type === 'i_owe'){
-      openDebtPaid(i);              // 💸 спросим сумму и категорию
-      return;
-    }
-// 📈 мне вернули — деньги пришли
-d.payoutId = addDebtPayout({who:d.who}, sum);
-const p = payouts.find(x=>x.id===d.payoutId);
-if(p){
-    p.source = 'debt_back';
-    savePayouts();
-}
-d.paid = true;
-// 📅 запоминаем дату возврата
-d.closedAt = todayKey();
-saveDebts();
-refresh();
+    if(!d.paid) openDebtPaid(i);
   } else {
-    // 🔙 откат
-    if(d.spendId){ removeSpendById(d.spendId); d.spendId = null; }
-    if(d.payoutId){ removePayoutById(d.payoutId); d.payoutId = null; }
-    d.paid = false;
-    delete d.actual;
-    delete d.closedAt;
+    if(debtReturns(d).length>1 && !confirm('Отменить все возвраты по этому долгу?')){ refresh(); return; }
+    clearDebtReturns(d);
     saveDebts(); refresh();
   }
 }
@@ -2981,13 +3137,13 @@ function openDebtPaid(i){
   payPaidMode = 'debt';
   payPaidIdx = i; payPaidKey = null;
   const d = debts[i];
-  document.getElementById('ppTitle').textContent = '✅ Вернуть долг: ' + (d.who||'');
-  document.getElementById('ppSum').value = Number(d.sum)||0;
-  document.getElementById('ppPlanHint').textContent = 'Долг: ' + fmt(Number(d.sum)||0) + ' • можно изменить';
+  document.getElementById('ppTitle').textContent = (d.type==='i_owe'?'✅ Вернуть долг: ':'✅ Мне вернули: ') + (d.who||'');
+  document.getElementById('ppSum').value = debtRemaining(d);
+  document.getElementById('ppPlanHint').textContent = 'Осталось: ' + fmt(debtRemaining(d)) + ' • можно вернуть часть';
   document.getElementById('ppMakeSpend').checked = true;      // долг всегда трата
   document.getElementById('ppRemember').checked = false;
   const sel = document.getElementById('ppCat');
-  sel.innerHTML = spendCats.map(c=>`<option value="${c.name}">${c.icon} ${c.name}</option>`).join('');
+  sel.innerHTML = spendCats.map(c=>`<option value="${escapeHTML(c.name)}">${escapeHTML(c.icon)} ${escapeHTML(c.name)}</option>`).join('');
   sel.value = defaultSpendCat();
   togglePpCat();
   document.getElementById('payPaidOverlay').classList.add('show');
@@ -3034,8 +3190,8 @@ function renderDebts(){
       const s = Number(d.sum)||0;
       // считаем только НЕвозвращённые
       if(!d.paid){
-        if(d.type==='i_owe') iOwe += s;
-        else oweMe += s;
+        if(d.type==='i_owe') iOwe += debtRemaining(d);
+        else oweMe += debtRemaining(d);
       }
       const isIOwe = d.type==='i_owe';
       let label = isIOwe ? '📉 Я должен' : '📈 Мне должен';
@@ -3043,15 +3199,16 @@ function renderDebts(){
         const f = (d.actual!==undefined) ? Number(d.actual) : s;
         label += isIOwe ? ` • вернул ${fmt(f)}` : ` • вернули ${fmt(f)}`;
       }
+      if(!d.paid && debtReturned(d)>0) label += ` • возвращено ${fmt(debtReturned(d))} из ${fmt(s)}`;
       const item = document.createElement('div');
       item.className = 'pay-item';
       item.innerHTML =
         `<div style="flex:1" onclick="openDebt(${i})">
-           <div class="pname">${d.who} ${d.paid?'✅':''}</div>
+           <div class="pname">${escapeHTML(d.who)} ${d.paid?'✅':''}</div>
            <div class="pmeta">${label}</div>
          </div>
          <div style="display:flex;align-items:center;gap:12px">
-           <div class="psum" style="${d.paid?'color:#30d158;text-decoration:line-through':(isIOwe?'':'color:#30d158')}">${fmt(s)}</div>
+           <div class="psum" style="${d.paid?'color:#30d158;text-decoration:line-through':(isIOwe?'':'color:#30d158')}">${fmt(d.paid?s:debtRemaining(d))}</div>
            <label class="switch" onclick="event.stopPropagation()">
              <input type="checkbox" ${d.paid?'checked':''} onchange="toggleDebtPaid(${i}, this.checked)">
              <span class="slider"></span>
@@ -3087,7 +3244,7 @@ function renderCats(){
     const subChips = c.subs.map((s,si)=>
       `<span style="display:inline-flex;align-items:center;gap:6px;
          background:#2c2c2e;border-radius:8px;padding:3px 8px;font-size:12px;margin:3px 3px 0 0">
-         <span onclick="editSubcat(${i},${si})" style="cursor:pointer">${s}</span>
+         <span onclick="editSubcat(${i},${si})" style="cursor:pointer">${escapeHTML(s)}</span>
          <span onclick="delSubcat(${i},${si})" style="color:#ff453a;cursor:pointer;font-weight:700">✕</span>
        </span>`
     ).join('');
@@ -3098,9 +3255,9 @@ function renderCats(){
     item.style.alignItems = 'stretch';
     item.innerHTML =
       `<div style="display:flex;align-items:center;gap:10px;width:100%">
-         <span style="font-size:22px;cursor:pointer" onclick="editCat(${i})">${c.icon}</span>
+         <span style="font-size:22px;cursor:pointer" onclick="editCat(${i})">${escapeHTML(c.icon)}</span>
          <div style="flex:1;cursor:pointer" onclick="editCat(${i})">
-           <div class="pname">${c.name}</div>
+           <div class="pname">${escapeHTML(c.name)}</div>
            <div class="pmeta">🎯 Лимит: <span onclick="event.stopPropagation();editLimit(${i})" style="color:#0a84ff;cursor:pointer">${limit?fmt(limit):'нет'}</span></div>
          </div>
          <button class="del-x" onclick="moveCat(${i},-1)" style="background:#2c2c2e;color:#8e8e93">↑</button>
@@ -3307,7 +3464,7 @@ function renderDonut(catData, total){
     const click = hasSubs ? `onclick="focusDonutByIdx(${catIdx})" style="cursor:pointer"` : '';
     return `<div class="lg-row" ${click}>
       <span class="lg-dot" style="background:${catColor(c.name)}"></span>
-      <span class="lg-name">${cat.icon} ${c.name}${arrow}</span>
+      <span class="lg-name">${escapeHTML(cat.icon)} ${escapeHTML(c.name)}${arrow}</span>
       <span class="lg-pct">${pct}%</span>
     </div>`;
   }).join('');
@@ -3331,7 +3488,7 @@ function renderDonutFocus(catName, subData, total){
   if(!total || subData.length===0){
     // трат по подкатегориям нет — просто кнопка «назад»
     box.innerHTML = `<div class="donut-wrap" style="justify-content:center">
-      <span class="pmeta">Нет трат в «${catName}»</span></div>
+      <span class="pmeta">Нет трат в «${escapeHTML(catName)}»</span></div>
       <button class="btn btn-gray" onclick="focusDonut(null)" style="margin-top:0">‹ Ко всем категориям</button>`;
     return;
   }
@@ -3357,7 +3514,7 @@ function renderDonutFocus(catName, subData, total){
     const pct = Math.round(c.sum/total*100);
     return `<div class="lg-row">
       <span class="lg-dot" style="background:${colorOf(idx)}"></span>
-      <span class="lg-name">${c.name}</span>
+      <span class="lg-name">${escapeHTML(c.name)}</span>
       <span class="lg-pct">${pct}% • ${fmtShort(c.sum)}</span>
     </div>`;
   }).join('');
@@ -3367,7 +3524,7 @@ function renderDonutFocus(catName, subData, total){
       <circle r="${R}" cx="60" cy="60" fill="none" stroke="#2c2c2e" stroke-width="16"></circle>
       ${segments}
       <text x="60" y="58" text-anchor="middle" class="donut-center-sum">${fmtShort(total)}</text>
-      <text x="60" y="70" text-anchor="middle" class="donut-center-lbl">${cat.icon} всего</text>
+      <text x="60" y="70" text-anchor="middle" class="donut-center-lbl">${escapeHTML(cat.icon)} всего</text>
     </svg>
     <div class="donut-legend">${legend}</div>
   </div>
@@ -3454,7 +3611,7 @@ function renderSpends(){
         row.className = 'cat-limit-row';
         row.innerHTML =
           `<div class="cat-limit-top">
-             <span class="cat-limit-name">${cat.icon} ${cat.name}</span>
+             <span class="cat-limit-name">${escapeHTML(cat.icon)} ${escapeHTML(cat.name)}</span>
              <span class="cat-limit-val" style="color:${color}">${fmt(sum)} / ${fmt(limit)}</span>
            </div>
            <div class="cat-limit-bar">
@@ -3470,7 +3627,7 @@ function renderSpends(){
         const item = document.createElement('div');
         item.className = 'stat';
         item.innerHTML =
-          `<span class="label">${cat.icon} ${cat.name} <span style="color:#8e8e93">• ${percent}%</span></span>
+          `<span class="label">${escapeHTML(cat.icon)} ${escapeHTML(cat.name)} <span style="color:#8e8e93">• ${percent}%</span></span>
            <span class="val red">${fmt(sum)}</span>`;
         catBox.appendChild(item);
       }
@@ -3514,7 +3671,7 @@ function renderSpends(){
 
   if(shown.length===0){
     box.innerHTML = `<div class="pay-item"><span class="pmeta">${
-      q ? 'Ничего не нашлось по «'+q+'» 🔍' : 'Нет трат в этом месяце'}</span></div>`;
+      q ? 'Ничего не нашлось по «'+escapeHTML(q)+'» 🔍' : 'Нет трат в этом месяце'}</span></div>`;
     return;
   }
 
@@ -3550,8 +3707,8 @@ function renderSpends(){
       const wrap = document.createElement('div');
       wrap.className = 'swipe-wrap';
           // 🏷️ строка подкатегории/заметки
-      const subText = s.sub ? `<b style="color:#0a84ff">${s.sub}</b>` : '';
-      const noteText = s.note ? s.note : '';
+      const subText = s.sub ? `<b style="color:#0a84ff">${escapeHTML(s.sub)}</b>` : '';
+      const noteText = escapeHTML(s.note || '');
       const metaLine = [subText, noteText].filter(Boolean).join(' • ') || 'без заметки';
       // 💼 бейдж «вернёт директор»
       // 💼 бейдж + к какой площадке привязано
@@ -3562,7 +3719,7 @@ function renderSpends(){
       const autoTag = s.fromShift ? ' 🔄 из смены' : (s.fromPay ? ' 🔁 из платежа' : '');
       let reimburseBadge = '';
       if(s.reimburse || s.fromShift){
-        reimburseBadge = `<div><span class="reimburse-badge">💼 вернёт директор${linkTxt}${autoTag}</span></div>`;
+        reimburseBadge = `<div><span class="reimburse-badge">💼 вернёт директор${escapeHTML(linkTxt)}${autoTag}</span></div>`;
       } else if(s.fromPay){
         reimburseBadge = `<div><span class="reimburse-badge" style="background:rgba(10,132,255,.18);color:#0a84ff">🔁 из платежа</span></div>`;
       } else if(s.fromDebt){
@@ -3573,7 +3730,7 @@ function renderSpends(){
         `<button class="swipe-del" onclick="deleteSpendByIndex(${realIndex})">🗑 Удалить</button>
          <div class="pay-item">
            <div style="flex:1" onclick="openSpend(${realIndex})">
-             <div class="pname">${cat.icon} ${cat.name}</div>
+             <div class="pname">${escapeHTML(cat.icon)} ${escapeHTML(cat.name)}</div>
              <div class="pmeta">${metaLine}</div>
              ${reimburseBadge}
            </div>
@@ -3598,7 +3755,7 @@ function fillSubcats(preselect=''){
   if(cat && cat.subs && cat.subs.length){
     wrap.style.display = 'block';
     sel.innerHTML = '<option value="">— без подкатегории —</option>' +
-      cat.subs.map(s=>`<option value="${s}" ${s===preselect?'selected':''}>${s}</option>`).join('');
+      cat.subs.map(s=>`<option value="${escapeHTML(s)}" ${s===preselect?'selected':''}>${escapeHTML(s)}</option>`).join('');
   } else {
     wrap.style.display = 'none';   // подкатегорий нет — прячем
     sel.innerHTML = '';
@@ -3645,7 +3802,7 @@ function fillShiftLinks(preselect=''){
   if(!auto){ const same = opts.find(o=>o.same); if(same) auto = same.v; }
 
   sel.innerHTML = '<option value="">— не привязывать —</option>' +
-    opts.slice(0,80).map(o=>`<option value="${o.v}" ${o.v===auto?'selected':''}>${o.t}</option>`).join('');
+    opts.slice(0,80).map(o=>`<option value="${escapeHTML(o.v)}" ${o.v===auto?'selected':''}>${escapeHTML(o.t)}</option>`).join('');
 
       // запоминаем, если пользователь сам менял поле
   fieldSel.onchange = ()=>{ fieldSel.dataset.touched = '1'; };
@@ -3676,10 +3833,61 @@ function linkSpendToShift(s){
 
 function closeSpend(){ document.getElementById('spendOverlay').classList.remove('show'); }
 
+// Синхронизируем оплату и её трату по стабильному id, независимо от названия и даты.
+function syncExpenseOwner(s, deleting=false){
+  if(!s.id) return;
+  for(const p of pays){
+    for(const [key,r] of Object.entries(p.paidMonths||{})){
+      if(r?.spendId!==s.id) continue;
+      if(deleting) delete p.paidMonths[key];
+      else r.actual=s.sum;
+    }
+  }
+  for(const p of plannedPays){
+    if(p.spendId!==s.id) continue;
+    if(deleting){ p.paid=false; delete p.actual; delete p.spendId; }
+    else p.actual=s.sum;
+  }
+  for(const d of debts){
+    if(d.outSpendId===s.id){ d.sum=s.sum; if(Array.isArray(d.repayments)) updateDebtStatus(d); }
+    if(debtReturns(d).some(r=>r.spendId===s.id)){
+      d.repayments=debtReturns(d).filter(r=>!deleting || r.spendId!==s.id);
+      updateDebtStatus(d);
+    }
+  }
+  savePays(); savePlanned(); saveDebts();
+}
+function validateExpenseChange(s, sum){
+  for(const d of debts){
+    if(s.id && d.outSpendId===s.id && sum<debtReturned(d)){
+      alert('Сумма выданного долга меньше уже возвращённой. Сначала исправь возвраты.'); return false;
+    }
+    if(s.id && debtReturns(d).some(r=>r.spendId===s.id) && Math.round((debtReturned(d)-Number(s.sum)+sum)*100)>Math.round(Number(d.sum)*100)){
+      alert('Общая сумма возвратов больше долга.'); return false;
+    }
+  }
+  return true;
+}
+function deleteExpense(i){
+  const s=spends[i];
+  if(!s) return false;
+  if(s.fromShift){ alert('Измени расход в календаре.'); return false; }
+  if(s.id && debts.some(d=>d.outSpendId===s.id)){
+    alert('Это выдача долга. Удали сам долг в разделе долгов: связанные операции удалятся вместе с ним.'); return false;
+  }
+  if(!confirm('Удалить трату? Связанная оплата или возврат долга тоже будут отменены.')) return false;
+  unlinkSpendFromShift(s);
+  spends.splice(i,1);
+  syncExpenseOwner(s,true);
+  saveSpends(); return true;
+}
+
 function saveSpend(){
   const sum = calcSum(document.getElementById('spSum').value);   // 🧮 считаем выражение
   const date = document.getElementById('spDate').value;
-  if(!sum){ alert('Впиши сумму 💰'); return; }
+  if(!Number.isFinite(sum) || sum<=0){ alert('Впиши положительную сумму 💰'); return; }
+  const old=editSpendIndex!==null?spends[editSpendIndex]:null;
+  if(old && !validateExpenseChange(old,sum)) return;
   if(!date){ alert('Выбери дату 📅'); return; }
 
   const reimburse = document.getElementById('spReimburse').checked;
@@ -3695,6 +3903,7 @@ function saveSpend(){
   if(editSpendIndex!==null) unlinkSpendFromShift(spends[editSpendIndex]);
 
    const s = {
+    ...old,
     cat:  document.getElementById('spCat').value,
     sub:  document.getElementById('spSub').value,   // 🏷️ подкатегория (может быть пусто)
     sum:  sum,
@@ -3710,6 +3919,7 @@ function saveSpend(){
 
   if(editSpendIndex!==null) spends[editSpendIndex] = s;
   else spends.push(s);
+  syncExpenseOwner(s);
   saveSpends();
   closeSpend();
   refresh();
@@ -3717,24 +3927,14 @@ function saveSpend(){
 
 function deleteSpendCurrent(){
   if(editSpendIndex===null) return;
-  if(!confirm('Удалить трату?')) return;
-  unlinkSpendFromShift(spends[editSpendIndex]);   // ➖ убираем из расходов смены
-  spends.splice(editSpendIndex,1);
-  saveSpends();
+  if(!deleteExpense(editSpendIndex)) return;
   closeSpend();
   refresh();
 }
 
 // 🗑 быстрое удаление трати прямо из свайпа (без модалки)
 function deleteSpendByIndex(i){
-  if(spends[i] && spends[i].fromShift){
-    alert('Это авто-трата из смены 🚕\nОбнули сумму в календаре, чтобы она исчезла.');
-    refresh(); return;
-  }
-  if(!confirm('Удалить эту трату?')) return;
-  unlinkSpendFromShift(spends[i]);               // ➖ убираем из расходов смены
-  spends.splice(i,1);
-  saveSpends();
+  if(!deleteExpense(i)) return;
   refresh();
 }
 
@@ -3857,19 +4057,21 @@ function renderWishList(){
       card.onclick = ()=> openWish(i);
 
       // фото или эмодзи-заглушка
-      const photoHtml = w.photo
-        ? `<img src="${w.photo}" alt="${w.name||''}">`
+      const photoURL = safeImageURL(w.photo);
+      const webURL = safeWebURL(w.url);
+      const photoHtml = photoURL
+        ? `<img src="${escapeHTML(photoURL)}" alt="${escapeHTML(w.name||'')}">`
         : '🛍️';
 
       card.innerHTML = `
         ${w.bought ? '<div class="wish-check" style="background:#bf5af2;font-size:13px;width:auto;padding:0 8px;border-radius:12px;font-weight:700">🎉 Куплено</div>' : (showCheck ? '<div class="wish-check">✅</div>' : '')}
         <div class="wish-photo">${photoHtml}</div>
         <div class="wish-body">
-          <div class="wish-name">${w.name||'Без названия'}</div>
+          <div class="wish-name">${escapeHTML(w.name||'Без названия')}</div>
           <div class="wish-stars-row">${stars}</div>
           <div style="display:flex;align-items:center;gap:8px;margin-top:4px">
             <div class="wish-price ${priceClass}" style="flex:1">${priceText}</div>
-            ${w.url ? `<a href="${/^https?:\/\//i.test(w.url) ? w.url : 'https://'+w.url}" target="_blank" rel="noopener noreferrer"
+            ${webURL ? `<a href="${escapeHTML(webURL)}" target="_blank" rel="noopener noreferrer"
                 onclick="event.stopPropagation()"
                 style="font-size:18px;text-decoration:none;flex-shrink:0"
                 title="Открыть ссылку">🔗</a>` : ''}
@@ -3971,8 +4173,9 @@ function renderWishStars(){
 // 📷 обновить превью фото
 function updateWishPhotoPreview(){
   const box = document.getElementById('wishPhotoPreview');
-  if(wishPhotoData){
-    box.innerHTML = `<img src="${wishPhotoData}" alt="фото">`;
+  const photoURL = safeImageURL(wishPhotoData);
+  if(photoURL){
+    box.innerHTML = `<img src="${escapeHTML(photoURL)}" alt="фото">`;
   } else {
     box.innerHTML = '🖼️';
   }
@@ -4179,7 +4382,7 @@ function renderGoals(){
     // 💰 кнопка быстрого пополнения
     const canSaveNow = Math.max(0, Math.round(lastFree * pctSave / 100));
     const quickBtn = (!done && canSaveNow > 0)
-      ? `<button class="goal-quick-btn" onclick="event.stopPropagation();quickAddToGoal('${a.id}',${canSaveNow})">
+      ? `<button class="goal-quick-btn" >
            💰 Отложить ${fmt(canSaveNow)} прямо сейчас
          </button>`
       : '';
@@ -4194,9 +4397,9 @@ function renderGoals(){
     card.onclick = ()=> openSavingsAccount(i);
     card.innerHTML = `
       <div class="goal-top">
-        <div class="goal-icon">${a.icon || '🎯'}</div>
+        <div class="goal-icon">${escapeHTML(a.icon || '🎯')}</div>
         <div style="flex:1;min-width:0">
-          <div class="goal-name">${a.name}</div>
+          <div class="goal-name">${escapeHTML(a.name)}</div>
           <div class="goal-sub">${dl} • откладываем ${pctSave}%</div>
         </div>
         <div class="goal-pct-big">${pct}%</div>
@@ -4213,6 +4416,11 @@ function renderGoals(){
         ${advice}
       </div>
       ${quickBtn}`;
+    const quickButton = card.querySelector('.goal-quick-btn');
+    if(quickButton) quickButton.onclick = event=>{
+      event.stopPropagation();
+      quickAddToGoal(a.id, canSaveNow);
+    };
     box.appendChild(card);
   });
 }
@@ -4279,10 +4487,10 @@ function renderSavings(){
       const rateText = a.rate ? ` • ${a.rate}% год.` : '';
       const noteText = a.note ? ` • ${a.note}` : '';
       card.innerHTML = `
-        <div class="savings-account-icon">${a.icon || savAccTypeIcon[a.type] || '🏦'}</div>
+        <div class="savings-account-icon">${escapeHTML(a.icon || savAccTypeIcon[a.type] || '🏦')}</div>
         <div class="savings-account-info">
-          <div class="savings-account-name">${a.name}</div>
-          <div class="savings-account-meta">${savAccTypeLabel[a.type] || 'Счёт'}${rateText}${noteText}</div>
+          <div class="savings-account-name">${escapeHTML(a.name)}</div>
+          <div class="savings-account-meta">${savAccTypeLabel[a.type] || 'Счёт'}${escapeHTML(rateText)}${escapeHTML(noteText)}</div>
         </div>
         <div class="savings-account-balance">${fmtShort(Number(a.balance)||0)}</div>`;
       accBox.appendChild(card);
@@ -4351,8 +4559,8 @@ function renderSavings(){
       const color = savOpTypeColor[o.type] || '#f2f2f7';
       item.innerHTML = `
         <div>
-          <div class="pname">${acc.icon} ${acc.name}</div>
-          <div class="pmeta">${savOpTypeLabel[o.type]||'Операция'} • ${dateStr}${noteStr}</div>
+          <div class="pname">${escapeHTML(acc.icon)} ${escapeHTML(acc.name)}</div>
+          <div class="pmeta">${savOpTypeLabel[o.type]||'Операция'} • ${dateStr}${escapeHTML(noteStr)}</div>
         </div>
         <div style="color:${color};font-size:17px;font-weight:800">
           ${o.type==='out' ? '−' : '+'}${fmt(Number(o.sum)||0)}
@@ -4452,7 +4660,7 @@ function openSavingsOp(i=null){
   const sel = document.getElementById('savOpAccount');
   sel.innerHTML = savingsAccounts.length === 0
     ? '<option value="">— сначала добавь счёт —</option>'
-    : savingsAccounts.map(a=>`<option value="${a.id}">${a.icon||savAccTypeIcon[a.type]||'🏦'} ${a.name}</option>`).join('');
+    : savingsAccounts.map(a=>`<option value="${escapeHTML(a.id)}">${escapeHTML(a.icon||savAccTypeIcon[a.type]||'🏦')} ${escapeHTML(a.name)}</option>`).join('');
 
   if(isEdit){
     const o = savingsOps[i];
@@ -4509,7 +4717,11 @@ function deleteSavingsOp(){
 }
 
 // ===== Навигация =====
-function changeMonth(delta){ current.setMonth(current.getMonth()+delta); refresh(); }
+function changeMonth(delta){
+  current.setDate(1);
+  current.setMonth(current.getMonth()+delta);
+  refresh();
+}
 function switchTab(tab){
   document.getElementById('pageDash').classList.toggle('active', tab==='dash');
   document.getElementById('pageCal').classList.toggle('active', tab==='cal');
@@ -4526,10 +4738,33 @@ function switchTab(tab){
   if(tab==='wish') renderWishList();
 }
 // ===== ВЫПЛАТЫ ДИРЕКТОРА =====
-function openPayouts(){
+// Оба заработка доступны со следующего месяца; выплаты уменьшают только свой источник.
+function earnedBalances(){
+  const now = new Date();
+  const cutoff = now.getFullYear()*12 + now.getMonth();
+  let directorEarn=0, freelanceEarn=0, expenses=0;
+  for(const [date, entries] of Object.entries(data)){
+    const [y,m] = date.split('-').map(Number);
+    if(y*12+m-1 >= cutoff) continue;
+    entries.forEach(e=>{
+      if(e.type==='freelance') freelanceEarn += calcEntry(e);
+      else { directorEarn += calcEntry(e); expenses += calcExpenses(e); }
+    });
+  }
+  let totalPaidOut=0, freelancePaid=0;
+  payouts.forEach(p=>{
+    if(p.fromDebt) return;
+    if(p.source===undefined || p.source==='director') totalPaidOut += Number(p.sum)||0;
+    else if(p.source==='freelance') freelancePaid += Number(p.sum)||0;
+  });
+  return {totalEarn:directorEarn+freelanceEarn, totalPaidOut,
+    owed:directorEarn+expenses-totalPaidOut, freelanceOwed:freelanceEarn-freelancePaid};
+}
+function openPayouts(source='director'){
   // 💰 заполняем список источников
   document.getElementById('poSource').innerHTML =
-    incomeCats.map(c=>`<option value="${c.id}">${c.icon} ${c.name}</option>`).join('');
+    incomeCats.map(c=>`<option value="${escapeHTML(c.id)}">${escapeHTML(c.icon)} ${escapeHTML(c.name)}</option>`).join('');
+  document.getElementById('poSource').value = source;
   renderPayouts();
   // 📅 подставляем сегодняшнюю дату по умолчанию
   const now = new Date();
@@ -4538,22 +4773,9 @@ function openPayouts(){
   document.getElementById('payoutOverlay').classList.add('show');
 }
 function renderPayouts(){
-  // пересчитаем долг для окна — ТОЧНО как на Главной (со сдвигом зарплаты)
-  const realNow = new Date();
-  let stopYear = realNow.getFullYear();
-  let stopMonth = realNow.getMonth() - 1;   // 🔑 сдвиг на месяц (как в refresh)
-  if(stopMonth < 0){ stopMonth = 11; stopYear -= 1; }
-
-  let totalEarn=0, totalExp=0;
-  for(const key in data){
-    const [ky, km] = key.split('-').map(Number);
-    const isMatured = (ky < stopYear) || (ky === stopYear && (km-1) <= stopMonth);
-    if(!isMatured) continue;   // не созрело — пропускаем ⛔
-    data[key].forEach(e=>{ totalEarn+=calcEntry(e); totalExp+=calcExpenses(e); });
-  }
-  const paid = payouts.reduce((s,p)=>
-    s + ((!p.fromDebt && (p.source===undefined || p.source==='director')) ? (Number(p.sum)||0) : 0), 0);
-  document.getElementById('poOwed').textContent = fmt(totalEarn+totalExp-paid);
+  const {owed, freelanceOwed} = earnedBalances();
+  document.getElementById('poOwed').textContent = fmt(owed);
+  document.getElementById('poFreelanceOwed').textContent = fmt(freelanceOwed);
 
   const box=document.getElementById('payoutsList');
   box.innerHTML='';
@@ -4571,7 +4793,7 @@ function renderPayouts(){
     item.innerHTML=`
       <div style="flex:1;cursor:pointer" onclick="editPayout(${i})">
         <div class="pname">${fmt(Number(p.sum)||0)}</div>
-        <div class="pmeta">${c.icon} ${c.name} • ${dateStr}${noteTxt}</div>
+        <div class="pmeta">${escapeHTML(c.icon)} ${escapeHTML(c.name)} • ${escapeHTML(dateStr)}${escapeHTML(noteTxt)}</div>
       </div>
       <button class="del-x" onclick="editPayout(${i})" style="background:rgba(10,132,255,.15);color:#0a84ff;margin-right:6px">✏️</button>
       <button class="del-x" onclick="delPayout(${i})">✕</button>`;
@@ -4602,7 +4824,7 @@ function editPayout(i){
 
   // заполняем список источников и выбираем текущий
   document.getElementById('poSource').innerHTML =
-    incomeCats.map(c=>`<option value="${c.id}">${c.icon} ${c.name}</option>`).join('');
+    incomeCats.map(c=>`<option value="${escapeHTML(c.id)}">${escapeHTML(c.icon)} ${escapeHTML(c.name)}</option>`).join('');
   document.getElementById('poSource').value = p.source || 'other';
 
   // показываем кнопку «Сохранить правку» вместо «+ Добавить»
@@ -4613,6 +4835,18 @@ function editPayout(i){
   }
 }
 
+function syncPayoutDebt(p, deleting=false){
+  if(!p.id) return;
+  for(const d of debts){
+    if(d.inPayoutId===p.id){ d.sum=p.sum; if(Array.isArray(d.repayments)) updateDebtStatus(d); }
+    if(debtReturns(d).some(r=>r.payoutId===p.id)){
+      d.repayments=debtReturns(d).filter(r=>!deleting || r.payoutId!==p.id);
+      updateDebtStatus(d);
+    }
+  }
+  saveDebts();
+}
+
 function savePayoutEdit(){
   if(editPayoutIndex === null) return;
   const date   = document.getElementById('poDate').value;
@@ -4620,10 +4854,21 @@ function savePayoutEdit(){
   const source = document.getElementById('poSource').value;
   if(!sum){ alert('Впиши сумму 💰'); return; }
 
+  const old=payouts[editPayoutIndex];
+  if(!Number.isFinite(sum) || sum<=0){ alert('Впиши положительную сумму.'); return; }
+  for(const d of debts){
+    if(old.id && d.inPayoutId===old.id && sum<debtReturned(d)){
+      alert('Сумма долга меньше уже возвращённой.'); return;
+    }
+    if(old.id && debtReturns(d).some(r=>r.payoutId===old.id) && Math.round((debtReturned(d)-Number(old.sum)+sum)*100)>Math.round(Number(d.sum)*100)){
+      alert('Общая сумма возвратов больше долга.'); return;
+    }
+  }
   // обновляем запись на месте
   payouts[editPayoutIndex].date   = date;
   payouts[editPayoutIndex].sum    = sum;
-  payouts[editPayoutIndex].source = source;
+  payouts[editPayoutIndex].source = old.fromDebt ? old.source : source;
+  syncPayoutDebt(old);
 
   savePayouts();
   resetPayoutForm();
@@ -4647,7 +4892,13 @@ function resetPayoutForm(){
 }
 
 function delPayout(i){
+  const p=payouts[i];
+  if(p?.id && debts.some(d=>d.inPayoutId===p.id)){
+    alert('Это получение долга. Удали сам долг в разделе долгов: связанные операции удалятся вместе с ним.'); return;
+  }
+  if(!confirm('Удалить поступление? Связанный возврат долга тоже будет отменён.')) return;
   payouts.splice(i,1);
+  syncPayoutDebt(p,true);
   savePayouts();
   renderPayouts();
   refresh();
@@ -4672,8 +4923,8 @@ function renderManagers(){
     item.className = 'pay-item';
     item.innerHTML =
       `<div style="display:flex;align-items:center;gap:10px">
-         <span style="width:18px;height:18px;border-radius:50%;background:${m.color};display:inline-block;flex-shrink:0"></span>
-         <span class="pname">${m.name}</span>
+         <span style="width:18px;height:18px;border-radius:50%;background:${safeColor(m.color)};display:inline-block;flex-shrink:0"></span>
+         <span class="pname">${escapeHTML(m.name)}</span>
        </div>
        <button class="del-x" onclick="delManager(${i})">✕</button>`;
     box.appendChild(item);
@@ -4794,9 +5045,13 @@ function editRate(){
   );
   if(val === null) return;
   const n = Number(val);
-  if(!n || n <= 0){ alert('Введи корректную сумму 💰'); return; }
+  if(!Number.isFinite(n) || n <= 0){ alert('Введи корректную сумму 💰'); return; }
+  // Старые записи без ставки фиксируем до изменения общей настройки.
+  Object.values(data).forEach(rememberShiftRates);
+  rememberShiftRates(tempEntries);
+  if(!saveLS('financeData', data)) return;
+  if(!saveLS('financeRate', String(n))) return;
   RATE = n;
-  saveLS('financeRate', String(RATE));
   refresh();
   alert('Ставка обновлена: ' + RATE.toLocaleString('ru-RU') + ' ₽ ✅');
 }
