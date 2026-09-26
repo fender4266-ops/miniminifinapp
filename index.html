@@ -1195,6 +1195,7 @@
         <option value="other">📦 Другое</option>
       </select>
       <label>Текущий баланс ₽</label>
+      <div class="pmeta">Начальный остаток или ручная сверка. Для движения денег используй операции пополнения, снятия и перевода.</div>
       <input id="savAccBalance" type="text" placeholder="1000000" oninput="showCalc('savAccBalance','savAccBalHint')">
       <div id="savAccBalHint" class="entry-calc" style="margin-top:4px"></div>
       <label>Процент годовых % (по желанию)</label>
@@ -1236,13 +1237,19 @@
     <h2 id="savOpTitle">💸 Операция</h2>
     <div class="entry-card">
       <label>Тип операции</label>
-      <select id="savOpType">
+      <select id="savOpType" onchange="updateSavingsOpFields()">
         <option value="in">➕ Пополнение (положил деньги)</option>
         <option value="out">➖ Снятие (забрал деньги)</option>
         <option value="profit">📊 Доход / проценты</option>
+        <option value="transfer">↔️ Перевод между счетами</option>
       </select>
-      <label>Счёт</label>
+      <label id="savOpAccountLabel">Счёт</label>
       <select id="savOpAccount"></select>
+      <div id="savOpToWrap" style="display:none">
+        <label>На счёт</label>
+        <select id="savOpToAccount"></select>
+      </div>
+      <div class="pmeta" id="savOpEffect" style="margin-top:10px;line-height:1.5"></div>
       <label>Сумма ₽ <span style="color:#0a84ff">(можно 50000+500)</span></label>
       <input id="savOpSum" type="text" placeholder="50000" oninput="showCalc('savOpSum','savOpSumHint')">
       <div id="savOpSumHint" class="entry-calc" style="margin-top:4px"></div>
@@ -1342,6 +1349,18 @@
 </div>
 
 <script>
+// Журнал содержит прежние значения: незавершённая запись откатывается при запуске.
+function restoreSavingsTransaction(){
+  const raw=localStorage.getItem('financeSavingsTransaction');
+  if(!raw) return;
+  const previous=JSON.parse(raw);
+  for(const key of ['financeSavingsAccounts','financeSavingsOps','financeSpends','financePayouts']){
+    if(previous[key]===null) localStorage.removeItem(key);
+    else localStorage.setItem(key,previous[key]);
+  }
+  localStorage.removeItem('financeSavingsTransaction');
+}
+restoreSavingsTransaction();
 let RATE = Number(localStorage.getItem('financeRate') || 10000);
 if(!Number.isFinite(RATE) || RATE <= 0) RATE = 10000;
 
@@ -1445,7 +1464,7 @@ if(!incomeCats){
   ];
 }
 function saveIncomeCats(){ saveLS('financeIncomeCats', incomeCats); }
-function incomeCat(id){ return incomeCats.find(c=>c.id===id) || {icon:'💸', name:'другое'}; }
+function incomeCat(id){ if(id==='savings_out') return {icon:'🏦',name:'Снятие со вклада'}; return incomeCats.find(c=>c.id===id) || {icon:'💸', name:'другое'}; }
 
 // 🎯 лимиты по категориям { "Кафе": 5000, "Продукты": 20000 }
 let spendLimits = JSON.parse(localStorage.getItem('financeSpendLimits') || '{}');
@@ -1717,6 +1736,7 @@ function refresh(){
 
 // ===== ОТКРЫТИЕ МОДАЛКИ ТРАТЫ =====
 function openSpend(i=null){
+  if(i!==null && spends[i]?.savingsOpId){ openLinkedSavingsOp(spends[i].savingsOpId); return; }
   // 🛡️ авто-трата из смены — правится только в календаре
   if(i!==null && spends[i] && spends[i].fromShift){
     alert('Это авто-трата из смены 🚕\n\nИзмени сумму в календаре — здесь она обновится сама.');
@@ -3871,6 +3891,7 @@ function validateExpenseChange(s, sum){
 function deleteExpense(i){
   const s=spends[i];
   if(!s) return false;
+  if(s.savingsOpId) return deleteLinkedSavingsOp(s.savingsOpId);
   if(s.fromShift){ alert('Измени расход в календаре.'); return false; }
   if(s.id && debts.some(d=>d.outSpendId===s.id)){
     alert('Это выдача долга. Удали сам долг в разделе долгов: связанные операции удалятся вместе с ним.'); return false;
@@ -3887,6 +3908,7 @@ function saveSpend(){
   const date = document.getElementById('spDate').value;
   if(!Number.isFinite(sum) || sum<=0){ alert('Впиши положительную сумму 💰'); return; }
   const old=editSpendIndex!==null?spends[editSpendIndex]:null;
+  if(old?.savingsOpId){ openLinkedSavingsOp(old.savingsOpId); return; }
   if(old && !validateExpenseChange(old,sum)) return;
   if(!date){ alert('Выбери дату 📅'); return; }
 
@@ -4264,8 +4286,8 @@ function saveSavingsOpsData(){ saveLS('financeSavingsOps', savingsOps); }
 
 // Иконки типов счетов
 const savAccTypeIcon = { goal:'🎯', deposit:'🏛️', invest:'📈', saving:'🐷', crypto:'₿', other:'📦' };
-const savOpTypeLabel = { in:'➕ Пополнение', out:'➖ Снятие', profit:'📊 Доход / %' };
-const savOpTypeColor = { in:'#30d158', out:'#ff453a', profit:'#0a84ff' };
+const savOpTypeLabel = { in:'➕ Пополнение', out:'➖ Снятие', profit:'📊 Доход / %', transfer:'↔️ Перевод' };
+const savOpTypeColor = { in:'#30d158', out:'#ff453a', profit:'#0a84ff', transfer:'#bf5af2' };
 
 const savAccTypeLabel  = { goal:'Копилка', deposit:'Вклад', invest:'Инвестиции', saving:'Накопительный', crypto:'Крипта', other:'Другое' };
 const savAccTypeColors = { goal:'#bf5af2', deposit:'#0a84ff', invest:'#30d158', saving:'#ff9f0a', crypto:'#ffd60a', other:'#8e8e93' };
@@ -4289,7 +4311,7 @@ function goalPace(accId){
   let sum = 0;
   savingsOps.forEach(o=>{
     if(o.accountId !== accId) return;
-    if(o.type === 'out') return;                  // снятия не считаем как темп
+    if(o.type === 'out' || o.type === 'transfer') return;                  // снятия и переводы не считаем новыми накоплениями
     const d = new Date(o.date);
     if(d >= from) sum += Number(o.sum)||0;
   });
@@ -4380,7 +4402,7 @@ function renderGoals(){
     }
 
     // 💰 кнопка быстрого пополнения
-    const canSaveNow = Math.max(0, Math.round(lastFree * pctSave / 100));
+    const canSaveNow = Math.max(0, Math.min(Math.floor(lastPocket), Math.round(lastFree * pctSave / 100)));
     const quickBtn = (!done && canSaveNow > 0)
       ? `<button class="goal-quick-btn" >
            💰 Отложить ${fmt(canSaveNow)} прямо сейчас
@@ -4440,22 +4462,8 @@ function quickAddToGoal(accId, sum){
   if(!confirm(`Отложить ${fmt(sum)} в «${acc.name}»?\n\n` +
               `Баланс копилки станет ${fmt((Number(acc.balance)||0) + sum)}`)) return;
 
-  // создаём операцию пополнения
-  savingsOps.push({
-    id: 'op_'+Date.now(),
-    type: 'in',
-    accountId: accId,
-    sum: sum,
-    date: todayKey(),
-    note: 'Отложил на мечту 🎯'
-  });
-  // 🔑 увеличиваем баланс счёта
-  acc.balance = (Number(acc.balance)||0) + sum;
-
-  saveSavingsOpsData();
-  saveSavingsAccounts();
-  renderSavings();
-  alert(`✅ Отложено ${fmt(sum)}!\nДо цели осталось ${fmt(Math.max(0, Number(acc.goal) - acc.balance))}`);
+  const saved=commitSavingsOperation({id:savingsId('op'), type:'in', accountId:accId, sum, date:todayKey(), note:'Отложил на мечту 🎯'});
+  if(saved) alert(`✅ Отложено ${fmt(sum)}! Деньги списаны из кармана.`);
 }
 
 // 🎯 показать/скрыть поля копилки в модалке
@@ -4513,7 +4521,7 @@ function renderSavings(){
   monthOps.forEach(o=>{
     const v = Number(o.sum)||0;
     if(o.type==='in' || o.type==='profit') monthIn += v;
-    else monthOut += v;
+    else if(o.type==='out') monthOut += v;
   });
   const delta = monthIn - monthOut;
   const deltaEl = document.getElementById('savMonthDelta');
@@ -4556,14 +4564,16 @@ function renderSavings(){
       item.onclick = ()=> openSavingsOp(realIdx);
       const dateStr = new Date(o.date).toLocaleDateString('ru-RU',{day:'numeric',month:'long'});
       const noteStr = o.note ? ` • ${o.note}` : '';
+      const destination=savingsAccounts.find(a=>a.id===o.toAccountId);
+      const route=o.type==='transfer'?' → '+(destination?.name || 'неизвестный счёт'):'';
       const color = savOpTypeColor[o.type] || '#f2f2f7';
       item.innerHTML = `
         <div>
-          <div class="pname">${escapeHTML(acc.icon)} ${escapeHTML(acc.name)}</div>
+          <div class="pname">${escapeHTML(acc.icon)} ${escapeHTML(acc.name)}${escapeHTML(route)}</div>
           <div class="pmeta">${savOpTypeLabel[o.type]||'Операция'} • ${dateStr}${escapeHTML(noteStr)}</div>
         </div>
         <div style="color:${color};font-size:17px;font-weight:800">
-          ${o.type==='out' ? '−' : '+'}${fmt(Number(o.sum)||0)}
+          ${o.type==='transfer' ? '↔ ' : o.type==='out' ? '−' : '+'}${fmt(Number(o.sum)||0)}
         </div>`;
       opsBox.appendChild(item);
     });
@@ -4613,13 +4623,14 @@ function saveSavingsAccount(){
   const name = document.getElementById('savAccName').value.trim();
   if(!name){ alert('Впиши название 🏦'); return; }
   const balance = calcSum(document.getElementById('savAccBalance').value);
+  if(!Number.isFinite(balance) || balance<0){ alert('Баланс должен быть нулём или положительным числом.'); return; }
   const goal    = calcSum(document.getElementById('savAccGoal').value);
   const type    = document.getElementById('savAccType').value;
 
   if(type === 'goal' && !goal){ alert('Впиши сумму цели 🎯'); return; }
 
   const a = {
-    id:       editSavAccIndex !== null ? savingsAccounts[editSavAccIndex].id : ('sav_'+Date.now()),
+    id:       editSavAccIndex !== null ? savingsAccounts[editSavAccIndex].id : savingsId('sav'),
     icon:     document.getElementById('savAccIcon').value.trim(),
     name,
     type,
@@ -4639,12 +4650,143 @@ function saveSavingsAccount(){
 
 function deleteSavingsAccount(){
   if(editSavAccIndex === null) return;
-  const name = savingsAccounts[editSavAccIndex].name;
-  if(!confirm(`Удалить счёт «${name}»?\n\nОперации по нему останутся в истории.`)) return;
+  const account=savingsAccounts[editSavAccIndex];
+  if(Number(account.balance)!==0 || savingsOps.some(o=>o.accountId===account.id || o.toAccountId===account.id)){ alert('Можно удалить только пустой счёт без операций. Сначала перенеси деньги и разбери его историю.'); return; }
+  const name = account.name;
+  if(!confirm(`Удалить пустой счёт «${name}»?`)) return;
   savingsAccounts.splice(editSavAccIndex, 1);
   saveSavingsAccounts();
   closeSavingsAccount();
   renderSavings();
+}
+
+// Копейки защищают расчёты от погрешностей дробных чисел JavaScript.
+function savingsCents(value){ return Math.round(Number(value)*100); }
+function savingsId(prefix){ return prefix + '_' + crypto.randomUUID(); }
+
+// Операция имеет один источник истины: связанные трата/доход редактируются через неё.
+function openLinkedSavingsOp(id){
+  const index=savingsOps.findIndex(o=>o.id===id);
+  if(index<0){ alert('Связанная операция вклада не найдена. Восстанови её из копии данных.'); return; }
+  closeSpend(); closePayouts();
+  openSavingsOp(index);
+}
+function deleteLinkedSavingsOp(id){
+  const index=savingsOps.findIndex(o=>o.id===id);
+  if(index<0){ alert('Связанная операция вклада не найдена.'); return false; }
+  return removeSavingsOperation(index);
+}
+
+// Сначала рассчитываем изменения на копиях; при ошибке исходные данные остаются целыми.
+function commitSavingsOperation(next, index=null){
+  const old=index===null?null:savingsOps[index];
+  if(index!==null && !old){ alert('Операция уже удалена. Открой список заново.'); return false; }
+  if(next){
+    if(!['in','out','profit','transfer'].includes(next.type)){ alert('Выбери тип операции.'); return false; }
+    const cents=savingsCents(next.sum);
+    if(!Number.isSafeInteger(cents) || cents<=0){ alert('Введи положительную сумму, минимум 1 копейку.'); return false; }
+    next={...next, sum:cents/100};
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(next.date) || !Number.isFinite(Date.parse(next.date)) || new Date(next.date).toISOString().slice(0,10)!==next.date){ alert('Выбери существующую дату операции.'); return false; }
+    if(old && old.ledgerVersion!==1){
+      if(next.type!==old.type || next.accountId!==old.accountId || next.sum!==Number(old.sum)){
+        alert('Старая операция сохранена только как история. Её сумму и счёт нельзя пересчитать достоверно.'); return false;
+      }
+      next={...old, date:next.date, note:next.note};
+    } else {
+      next={...next, ledgerVersion:1};
+      if(!savingsAccounts.some(a=>a.id===next.accountId)){ alert('Выбери существующий счёт.'); return false; }
+      if(next.type==='transfer' && (!savingsAccounts.some(a=>a.id===next.toAccountId) || next.toAccountId===next.accountId)){
+        alert('Для перевода выбери другой существующий счёт.'); return false;
+      }
+      if(next.type!=='transfer') delete next.toAccountId;
+    }
+  }
+  refresh();
+  const accounts=savingsAccounts.map(a=>({...a}));
+  const touched=new Set();
+  function move(accountId, cents){
+    const account=accounts.find(a=>a.id===accountId);
+    if(!account) throw new Error('Счёт операции не найден. Сначала восстанови счёт.');
+    const result=savingsCents(account.balance || 0)+cents;
+    if(!Number.isSafeInteger(result)) throw new Error('Баланс слишком велик или содержит неверное число.');
+    account.balance=result/100;
+    touched.add(accountId);
+  }
+  function apply(operation, direction){
+    if(!operation || operation.ledgerVersion!==1) return;
+    const cents=savingsCents(operation.sum)*direction;
+    move(operation.accountId, ['out','transfer'].includes(operation.type)?-cents:cents);
+    if(operation.type==='transfer') move(operation.toAccountId,cents);
+  }
+  try{
+    apply(old,-1);
+    apply(next,1);
+    if(accounts.some(a=>touched.has(a.id) && a.balance<0)) throw new Error('На счёте недостаточно денег для этой операции или её отмены.');
+  }catch(error){ alert(error.message); return false; }
+  const linked=entry=>old?.ledgerVersion===1 && entry.savingsOpId===old.id;
+  const nextSpends=spends.filter(s=>!linked(s));
+  const nextPayouts=payouts.filter(p=>!linked(p));
+  if(next?.ledgerVersion===1){
+    const account=accounts.find(a=>a.id===next.accountId);
+    const common={savingsOpId:next.id, date:next.date, sum:next.sum};
+    if(next.type==='in') nextSpends.push({
+      ...common,
+      id:'sav_spend_'+next.id,
+      fromSavings:true,
+      cat:defaultSpendCat(),
+      sub:'',
+      note:'На вклад «'+account.name+'»'+(next.note?' • '+next.note:''),
+      reimburse:false
+    });
+    if(next.type==='out') nextPayouts.push({
+      ...common,
+      id:'sav_income_'+next.id,
+      source:'savings_out',
+      note:'Со вклада «'+account.name+'»'+(next.note?' • '+next.note:'')
+    });
+  }
+  const totalCents=items=>items.reduce((sum,item)=>sum+savingsCents(item.sum || 0),0);
+  const cashAfter=savingsCents(lastPocket)+totalCents(nextPayouts)-totalCents(payouts)-totalCents(nextSpends)+totalCents(spends);
+  if(cashAfter<Math.min(0,savingsCents(lastPocket))){ alert('В кармане недостаточно денег. Уменьши сумму или сначала добавь фактическое поступление.'); return false; }
+  const operations=savingsOps.slice();
+  if(index===null) operations.push(next);
+  else if(next) operations[index]=next;
+  else operations.splice(index,1);
+  const updates={financeSavingsAccounts:accounts, financeSavingsOps:operations, financeSpends:nextSpends, financePayouts:nextPayouts};
+  const previous=Object.fromEntries(Object.keys(updates).map(key=>[key,localStorage.getItem(key)]));
+  try{
+    localStorage.setItem('financeSavingsTransaction',JSON.stringify(previous));
+    for(const [key,value] of Object.entries(updates)) localStorage.setItem(key,JSON.stringify(value));
+    localStorage.removeItem('financeSavingsTransaction');
+  }catch(error){
+    try{ restoreSavingsTransaction(); }catch(restoreError){ alert('Не удалось восстановить запись. Перезагрузи приложение перед следующей операцией.'); return false; }
+    alert('Не удалось сохранить операцию. Изменения отменены; проверь свободное место.'); return false;
+  }
+  savingsAccounts=accounts; savingsOps=operations;
+  spends=nextSpends; payouts=nextPayouts;
+  refresh();
+  return true;
+}
+
+function removeSavingsOperation(index){
+  const operation=savingsOps[index];
+  if(!operation) return false;
+  const message=operation.ledgerVersion===1
+    ? 'Удалить операцию вклада? Балансы и связанная трата или поступление будут пересчитаны.'
+    : 'Удалить старую запись из истории? Балансы и деньги в кармане не изменятся.';
+  if(!confirm(message)) return false;
+  return commitSavingsOperation(null,index);
+}
+
+function updateSavingsOpFields(){
+  const type=document.getElementById('savOpType').value;
+  const old=editSavOpIndex===null?null:savingsOps[editSavOpIndex];
+  const legacy=!!old && old.ledgerVersion!==1;
+  document.getElementById('savOpToWrap').style.display=type==='transfer'?'block':'none';
+  document.getElementById('savOpAccountLabel').textContent=type==='transfer'?'Со счёта':'Счёт';
+  for(const id of ['savOpType','savOpAccount','savOpToAccount','savOpSum']) document.getElementById(id).disabled=legacy;
+  const hints={in:'Деньги спишутся из кармана и появятся в тратах.', out:'Деньги поступят в карман и появятся в поступлениях.', profit:'Проценты увеличат только баланс вклада.', transfer:'Деньги перейдут между счетами. Карман и общий баланс вкладов не изменятся.'};
+  document.getElementById('savOpEffect').textContent=legacy?'Старая запись: баланс мог быть учтён вручную. Можно изменить дату и заметку; деньги повторно не пересчитываются.':hints[type];
 }
 
 // ── МОДАЛКА ОПЕРАЦИИ ─────────────────────────────────────────────────────────
@@ -4662,6 +4804,8 @@ function openSavingsOp(i=null){
     ? '<option value="">— сначала добавь счёт —</option>'
     : savingsAccounts.map(a=>`<option value="${escapeHTML(a.id)}">${escapeHTML(a.icon||savAccTypeIcon[a.type]||'🏦')} ${escapeHTML(a.name)}</option>`).join('');
 
+  document.getElementById('savOpToAccount').innerHTML=sel.innerHTML;
+  document.getElementById('savOpToAccount').value=isEdit?(savingsOps[i].toAccountId || ''):(savingsAccounts[1]?.id || '');
   if(isEdit){
     const o = savingsOps[i];
     document.getElementById('savOpType').value = o.type || 'in';
@@ -4678,6 +4822,7 @@ function openSavingsOp(i=null){
     document.getElementById('savOpDate').value =
       `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
   }
+  updateSavingsOpFields();
   document.getElementById('savOpSumHint').textContent = '';
   document.getElementById('savingsOpOverlay').classList.add('show');
 }
@@ -4693,27 +4838,22 @@ function saveSavingsOp(){
   if(!accountId){ alert('Выбери счёт 🏦'); return; }
 
   const o = {
-    id:        editSavOpIndex !== null ? savingsOps[editSavOpIndex].id : ('op_'+Date.now()),
+    id:        editSavOpIndex !== null ? savingsOps[editSavOpIndex].id : savingsId('op'),
     type:      document.getElementById('savOpType').value,
     accountId,
+    toAccountId:document.getElementById('savOpToAccount').value,
     sum,
     date,
     note:      document.getElementById('savOpNote').value.trim()
   };
-  if(editSavOpIndex !== null) savingsOps[editSavOpIndex] = o;
-  else savingsOps.push(o);
-  saveSavingsOpsData();
+  if(!commitSavingsOperation(o,editSavOpIndex)) return;
   closeSavingsOp();
-  renderSavings();
 }
 
 function deleteSavingsOp(){
   if(editSavOpIndex === null) return;
-  if(!confirm('Удалить операцию?')) return;
-  savingsOps.splice(editSavOpIndex, 1);
-  saveSavingsOpsData();
+  if(!removeSavingsOperation(editSavOpIndex)) return;
   closeSavingsOp();
-  renderSavings();
 }
 
 // ===== Навигация =====
@@ -4815,6 +4955,7 @@ function addPayout(){
 let editPayoutIndex = null;
 
 function editPayout(i){
+  if(payouts[i]?.savingsOpId){ openLinkedSavingsOp(payouts[i].savingsOpId); return; }
   editPayoutIndex = i;
   const p = payouts[i];
 
@@ -4855,6 +4996,7 @@ function savePayoutEdit(){
   if(!sum){ alert('Впиши сумму 💰'); return; }
 
   const old=payouts[editPayoutIndex];
+  if(old?.savingsOpId){ openLinkedSavingsOp(old.savingsOpId); return; }
   if(!Number.isFinite(sum) || sum<=0){ alert('Впиши положительную сумму.'); return; }
   for(const d of debts){
     if(old.id && d.inPayoutId===old.id && sum<debtReturned(d)){
@@ -4893,6 +5035,7 @@ function resetPayoutForm(){
 
 function delPayout(i){
   const p=payouts[i];
+  if(p?.savingsOpId){ if(deleteLinkedSavingsOp(p.savingsOpId)) renderPayouts(); return; }
   if(p?.id && debts.some(d=>d.inPayoutId===p.id)){
     alert('Это получение долга. Удали сам долг в разделе долгов: связанные операции удалятся вместе с ним.'); return;
   }
