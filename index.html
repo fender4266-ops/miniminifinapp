@@ -611,6 +611,7 @@
 <!-- ===== КНОПКА ТРИ ТОЧКИ + МЕНЮ ===== -->
 <button id="menuBtn" onclick="toggleMenu(event)">⋮</button>
 <div id="menuDropdown">
+  <button id="hideMoneyBtn" onclick="toggleHideMoney(); toggleMenu()">🙈 Скрыть суммы</button>
   <button onclick="exportData(); toggleMenu()">📤 Сохранить копию</button>
   <button onclick="document.getElementById('importFile').click(); toggleMenu()">📥 Загрузить копию</button>
   <button onclick="exportCSV(); toggleMenu()">📊 Траты в Excel (CSV)</button>
@@ -1349,6 +1350,23 @@
 </div>
 
 <script>
+// ===== 🙈 СКРЫТЬ СУММЫ (режим «показать другу») =====
+// true = вместо сумм показываем •••. Запоминается между запусками.
+let hideMoney = localStorage.getItem('financeHideMoney') === '1';
+
+function toggleHideMoney(){
+  hideMoney = !hideMoney;
+  localStorage.setItem('financeHideMoney', hideMoney ? '1' : '0');
+  updateHideMoneyBtn();
+  refresh();   // перерисовать все экраны с новыми суммами
+}
+
+// подпись кнопки в меню меняется: «Скрыть» ↔ «Показать»
+function updateHideMoneyBtn(){
+  const btn = document.getElementById('hideMoneyBtn');
+  if(btn) btn.textContent = hideMoney ? '👁 Показать суммы' : '🙈 Скрыть суммы';
+}
+
 // Журнал содержит прежние значения: незавершённая запись откатывается при запуске.
 function restoreSavingsTransaction(){
   const raw=localStorage.getItem('financeSavingsTransaction');
@@ -2042,6 +2060,7 @@ function renderStats(){
 }
 
 function fmtShort(n){
+  if(hideMoney) return '•••';     // 🙈 режим скрытия
   n = Math.round(n);
   if(n >= 1000000){
     const v = n/1000000;
@@ -2288,6 +2307,8 @@ function renderPlanned(year, month){
     const d = new Date(p.date);
     return d.getFullYear()===year && (d.getMonth()+1)===month;
   });
+  // 📅 сортируем по дате: 6-е раньше 20-го
+  list.sort((a,b)=> new Date(a.date) - new Date(b.date));
   if(list.length===0){ box.innerHTML='<div class="pay-item"><span class="pmeta">Нет разовых в этом месяце</span></div>'; return; }
 
   // 🔔 для подсветки дедлайнов
@@ -2445,7 +2466,10 @@ function showCalc(inputId, hintId){
   hint.textContent = (/[+\-*/]/.test(raw) && v) ? '= ' + fmt(v) : '';
 }
 
-function fmt(n){ return Math.round(n).toLocaleString('ru-RU')+' ₽'; }
+function fmt(n){
+  if(hideMoney) return '••• ₽';   // 🙈 режим скрытия
+  return Math.round(n).toLocaleString('ru-RU')+' ₽';
+}
 // правильное слово: 1 смена, 2 смены, 5 смен
 function shiftWord(n){
   const a = n % 10, b = n % 100;
@@ -2492,7 +2516,7 @@ function renderEntries(){
           <option value="">— выбери менеджера —</option>
           ${managers.map(m=>`<option value="${escapeHTML(m.name)}" ${e.name===m.name?'selected':''}>${escapeHTML(m.name)}</option>`).join('')}
         </select>
-        <div class="switch-row"><span>Выхожу на смену (ставка ${entryRate(e).toLocaleString('ru-RU')} ₽)</span>
+        <div class="switch-row"><span>Выхожу на смену (ставка ${fmt(entryRate(e))})</span>
           <label class="switch"><input type="checkbox" ${e.onShift?'checked':''} onchange="upd(${i},'onShift',this.checked)"><span class="slider"></span></label></div>
         <div class="row">
           <div><label>Коэффициент</label><input type="number" step="0.05" value="${escapeHTML(e.coef)}" oninput="upd(${i},'coef',this.value)" ${e.onShift?'':'disabled'}></div>
@@ -5231,6 +5255,7 @@ document.getElementById('savingsOpOverlay').addEventListener('click', e=>{ if(e.
 document.getElementById('resetOverlay').addEventListener('click', e=>{ if(e.target.id==='resetOverlay') closeReset(); });
 
 // старт
+updateHideMoneyBtn();
 refresh();
 autoBackup();   // 💾 тихая копия раз в неделю
 </script>
