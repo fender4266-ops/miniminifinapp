@@ -137,6 +137,15 @@
   .day:active { transform: scale(0.93); background:#2c2c2e; }
   .day.empty { background:transparent; cursor:default; }
   .day.empty:active { transform:none; }
+  .day.today { position:relative; border-radius:0; }
+  .day.today::after {
+    content:''; position:absolute; inset:0; border:2px solid #ff453a;
+    pointer-events:none;
+  }
+  .day.selected .num {
+    background:#0a84ff; color:#fff; border-radius:6px; padding:1px 5px;
+    align-self:flex-start;
+  }
   .day .num { font-size:13px; color:#8e8e93; font-weight:500; }
   .day .money { font-size:11px; font-weight:700; color:#30d158; margin-top:auto; }
   .day .place {
@@ -197,6 +206,23 @@
     min-width:0;
   }
   .entry-card input:focus { outline:none; border-color:#0a84ff; }
+  #spendOverlay { z-index:21; }
+  #spendOverlay .modal { overflow-anchor:none; scroll-behavior:auto; }
+  #spendOverlay.viewport-fit { top:var(--spend-viewport-top); height:var(--spend-viewport-height); bottom:auto; }
+  #spendOverlay.viewport-fit .modal { max-height:min(92vh, calc(var(--spend-viewport-height) - 12px)); }
+  .spend-amount-row { display:flex; gap:8px; align-items:center; }
+  .spend-amount-row input { min-width:0; flex:1; }
+  .spend-calc-toggle { min-height:46px; padding:0 12px; border:0; border-radius:10px; background:#3a3a3c; color:#f2f2f7; font-size:16px; }
+  .spend-calculator { margin-top:10px; padding:12px; border-radius:12px; background:#0f0f10; }
+  .spend-calc-display { display:block; min-height:48px; padding:10px; color:#f2f2f7; font-size:22px; text-align:right; overflow-wrap:anywhere; user-select:text; }
+  .spend-calc-keys { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; }
+  .spend-calc-keys button { min-height:48px; border:0; border-radius:10px; background:#2c2c2e; color:#f2f2f7; font-size:22px; touch-action:manipulation; }
+  .spend-calc-keys .calc-op { color:#0a84ff; }
+  .spend-day-group > summary { cursor:pointer; list-style:none; min-height:44px; }
+  .spend-day-group > summary::-webkit-details-marker { display:none; }
+  .spend-day-group > summary::before { content:'›'; color:#8e8e93; margin-right:8px; }
+  .spend-day-group[open] > summary::before { content:'⌄'; }
+  .spend-day-group > summary > span:first-of-type { flex:1; }
   .entry-card input:disabled { opacity:.4; }
   .row { display:flex; gap:10px; } .row > div { flex:1; }
 
@@ -836,8 +862,9 @@
   </div>
 
   <div id="savingsOpsSummary" style="margin-bottom:10px"></div>
-  <div id="savingsOpsList"></div>
   <button class="btn btn-add" onclick="openSavingsOp(null)">+ Записать операцию</button>
+  <button type="button" class="btn btn-gray" id="savingsHistoryToggle" aria-controls="savingsOpsList" aria-expanded="false" onclick="toggleSavingsHistory()">Показать историю</button>
+  <div id="savingsOpsList" hidden></div>
 </div>
 
 <!-- ===== Модалка ДЕНЬ ===== -->
@@ -924,11 +951,7 @@
 <div class="overlay" id="payoutOverlay">
   <div class="modal">
     <h2>💸 Поступления денег</h2>
-    <div class="stat"><span class="label">Директор должен сейчас</span><span class="val orange" id="poOwed">0 ₽</span></div>
-    <div class="stat"><span class="label">Долг фриланс сейчас</span><span class="val orange" id="poFreelanceOwed">0 ₽</span></div>
-    <h3>История выплат</h3>
-      <div id="payoutsList"></div>
-    <div class="entry-card">
+    <div class="entry-card" id="payoutForm">
       <label>Источник</label>
       <select id="poSource">
         <option value="director">👔 От директора</option>
@@ -939,8 +962,21 @@
         <div><label>Дата</label><input id="poDate" type="date"></div>
         <div><label>Сумма ₽</label><input id="poSum" type="text" placeholder="60000"></div>
       </div>
+      <label for="poNote">Комментарий (необязательно)</label>
+      <input id="poNote" type="text" placeholder="За что поступили деньги">
       <button class="btn btn-add" onclick="addPayout()">+ Добавить поступление</button>
     </div>
+    <div class="stat"><span class="label">Директор должен сейчас</span><span class="val orange" id="poOwed">0 ₽</span></div>
+    <div class="stat"><span class="label">Долг фриланс сейчас</span><span class="val orange" id="poFreelanceOwed">0 ₽</span></div>
+    <h3>История выплат</h3>
+    <div class="month-nav">
+      <button type="button" onclick="changePayoutMonth(-1)" aria-label="Предыдущий месяц выплат">‹</button>
+      <div class="title" id="payoutMonthTitle" aria-live="polite"></div>
+      <button type="button" onclick="changePayoutMonth(1)" aria-label="Следующий месяц выплат">›</button>
+    </div>
+    <div class="stat"><span class="label">Поступило за выбранный месяц</span><span class="val green" id="payoutMonthTotal">0 ₽</span></div>
+    <button type="button" class="btn btn-gray" id="payoutHistoryToggle" aria-controls="payoutsList" aria-expanded="false" onclick="togglePayoutHistory()">Показать историю</button>
+    <div id="payoutsList" hidden></div>
     <button class="btn btn-gray" onclick="closePayouts()">Закрыть</button>
   </div>
 </div>
@@ -1015,8 +1051,23 @@
         <select id="spSub" onchange="fillShiftLinks()"></select>
       </div>
       <label>Сумма ₽ <span style="color:#0a84ff">(можно 7+159)</span></label>
-      <input id="spSum" type="text" placeholder="1500" oninput="showCalc('spSum','spSumHint')">
+      <div class="spend-amount-row">
+        <input id="spSum" type="text" inputmode="decimal" placeholder="1500" aria-label="Сумма траты" oninput="showCalc('spSum','spSumHint')">
+        <button type="button" class="spend-calc-toggle" id="spCalcToggle" aria-label="Открыть калькулятор" aria-controls="spCalculator" aria-expanded="false" onclick="toggleSpendCalculator()">🧮</button>
+      </div>
       <div id="spSumHint" class="entry-calc" style="margin-top:4px"></div>
+      <div id="spCalculator" class="spend-calculator" hidden>
+        <output id="spCalcDisplay" class="spend-calc-display" aria-live="polite">0</output>
+        <div class="spend-calc-keys" id="spCalcKeys">
+          <button type="button" data-key="clear" aria-label="Очистить">C</button><button type="button" data-key="back" aria-label="Удалить цифру">⌫</button><button type="button" data-key="÷" class="calc-op">÷</button><button type="button" data-key="×" class="calc-op">×</button>
+          <button type="button" data-key="7">7</button><button type="button" data-key="8">8</button><button type="button" data-key="9">9</button><button type="button" data-key="−" class="calc-op">−</button>
+          <button type="button" data-key="4">4</button><button type="button" data-key="5">5</button><button type="button" data-key="6">6</button><button type="button" data-key="+" class="calc-op">+</button>
+          <button type="button" data-key="1">1</button><button type="button" data-key="2">2</button><button type="button" data-key="3">3</button><button type="button" data-key="=" class="calc-op">=</button>
+          <button type="button" data-key="0" style="grid-column:span 2">0</button><button type="button" data-key=",">,</button><button type="button" data-key="00">00</button>
+        </div>
+        <div id="spCalcError" class="pmeta" role="status" style="color:#ff453a"></div>
+        <button type="button" class="btn btn-add" id="spCalcApply" onclick="applySpendCalculation()">Подставить сумму</button>
+      </div>
         <label>Дата</label>
       <input id="spDate" type="date" onchange="fillShiftLinks()">
       <label>Заметка (по желанию)</label>
@@ -1790,6 +1841,10 @@ function openSpend(i=null){
     document.getElementById('spLinkField').dataset.touched = '';fillShiftLinks();
   }
   document.getElementById('spendOverlay').classList.add('show');
+  resetSpendCalculator();
+  showCalc('spSum','spSumHint');
+  document.querySelector('#spendOverlay .modal').scrollTop = 0;
+  scheduleSpendFieldVisibility();
 }
 
 // ===== 💼 СВЕРКА ТРАТ К ВОЗВРАТУ (ДИРЕКТОР) =====
@@ -2408,6 +2463,8 @@ function createSpendForPlanned(p, actual, catName){
 
 function renderCalendar(year,month,earn,count){
   document.getElementById('monthTitle').textContent = monthNames[month]+' '+year;
+  const now = new Date();
+  const today = dateKey(now.getFullYear(), now.getMonth(), now.getDate());
   const firstDay=new Date(year,month,1);
   const daysInMonth=new Date(year,month+1,0).getDate();
   let startOffset=(firstDay.getDay()+6)%7;
@@ -2417,7 +2474,11 @@ function renderCalendar(year,month,earn,count){
     const key=dateKey(year,month,day);
     const entries=data[key]||[];
     const dayEarn=entries.reduce((s,e)=>s+calcEntry(e),0);
-        const d=document.createElement('div'); d.className='day';
+    const d=document.createElement('div'); d.className='day';
+    d.dataset.date = key;
+    d.classList.toggle('today', key===today);
+    d.classList.toggle('selected', key===openDateKey);
+    if(key===today) d.setAttribute('aria-current', 'date');
     d.onclick=()=>openDay(key,day,month,year);
 
     // ищем первого менеджера дня и красим квадратик в его цвет
@@ -2430,14 +2491,14 @@ function renderCalendar(year,month,earn,count){
 
      // берём название: у смены — площадка, у фриланса — название
     const firstNamed = entries.find(x =>
-      (x.type==='shift' && x.place) || (x.type==='freelance' && x.name)
+      (x.type==='shift' && x.place) || (x.type==='freelance' && (x.name || x.note))
     );
     const placeText = firstNamed
-      ? (firstNamed.type==='shift' ? firstNamed.place : firstNamed.name)
+      ? (firstNamed.type==='shift' ? firstNamed.place : [firstNamed.name, firstNamed.note].filter(Boolean).join(' • '))
       : '';
 
     d.innerHTML=`<div class="num">${day}</div>`+
-      (placeText?`<div class="place">${escapeHTML(placeText)}</div>`:'')+
+      (placeText?`<div class="place" title="${escapeHTML(placeText)}">${escapeHTML(placeText)}</div>`:'')+
       (dayEarn?`<div class="money">${fmtShort(dayEarn)}</div>`:'');
     cal.appendChild(d);
   }
@@ -2491,12 +2552,15 @@ function dateKey(y,m,d){ return `${y}-${String(m+1).padStart(2,'0')}-${String(d)
 // ===== ДЕНЬ (как было) =====
 function openDay(key,day,month,year){
   openDateKey=key; tempEntries=JSON.parse(JSON.stringify(data[key]||[]));
+  document.querySelectorAll('#calendar .day[data-date]').forEach(dayCell=>{
+    dayCell.classList.toggle('selected', dayCell.dataset.date===key);
+  });
   document.getElementById('modalDate').textContent=`${day} ${monthNames[month]} ${year}`;
   renderEntries(); document.getElementById('overlay').classList.add('show');
 }
 function addEntry(type){
     if(type==='shift') tempEntries.push({type:'shift',rate:RATE,place:'',name:'',onShift:true,coef:1,manager:'',taxiTo:'',taxiFrom:'',expenses:''});
-  else tempEntries.push({type:'freelance',name:'',sum:''});
+  else tempEntries.push({type:'freelance',name:'',sum:'',note:''});
   renderEntries();
 }
 function delEntry(i){ tempEntries.splice(i,1); renderEntries(); }
@@ -2533,6 +2597,7 @@ function renderEntries(){
   <strong>Фриланс</strong><button class="del-x" onclick="delEntry(${i})">✕</button></div>
         <label>Название</label><input value="${escapeHTML(e.name)}" oninput="upd(${i},'name',this.value)">
         <label>Сумма ₽</label><input type="number" value="${escapeHTML(e.sum)}" oninput="upd(${i},'sum',this.value)">
+        <label>Комментарий (необязательно)</label><input value="${escapeHTML(e.note || '')}" placeholder="За что оплата, детали работы…" oninput="upd(${i},'note',this.value)">
         <div class="entry-calc">Заработок: ${fmt(calcEntry(e))}</div>`;
     }
     box.appendChild(card);
@@ -3732,18 +3797,21 @@ function renderSpends(){
   days.forEach(day=>{
     const dayItems = byDay[day];
     const daySum = dayItems.reduce((sum,s)=> sum + (Number(s.sum)||0), 0);
-    const dObj = new Date(day);
+    const dObj = new Date(day+'T12:00:00');
     // красивая дата: «15 августа, пн»
     const dayTitle = dObj.toLocaleDateString('ru-RU',{day:'numeric',month:'long',weekday:'short'});
 
     // 🗓️ заголовок дня с суммой
-    const head = document.createElement('div');
+    const group = document.createElement('details');
+    group.className = 'spend-day-group';
+    const head = document.createElement('summary');
     head.className = 'day-group-title';
     head.innerHTML = `<span>${dayTitle}</span><span class="day-group-sum">${fmt(daySum)}</span>`;
-    box.appendChild(head);
+    group.appendChild(head);
+    box.appendChild(group);
 
     // карточки трат этого дня
-    dayItems.forEach(s=>{
+    [...dayItems].reverse().forEach(s=>{
       const realIndex = spends.indexOf(s);
       const cat = spendCats.find(c=>c.name===s.cat) || {icon:'✨', name:s.cat};
 
@@ -3780,7 +3848,7 @@ function renderSpends(){
            </div>
            <div class="psum">${fmt(Number(s.sum)||0)}</div>
          </div>`;
-      box.appendChild(wrap);
+      group.appendChild(wrap);
 
       // 👇 вешаем обработку свайпа на эту обёртку
       attachSwipe(wrap);
@@ -3875,7 +3943,155 @@ function linkSpendToShift(s){
   saveData();
 }
 
-function closeSpend(){ document.getElementById('spendOverlay').classList.remove('show'); }
+// Калькулятор хранит только черновик: сохранение расхода остаётся в saveSpend().
+let spendCalcExpression = '';
+let spendCalcFinished = false;
+function resetSpendCalculator(){
+  spendCalcExpression = ''; spendCalcFinished = false;
+  document.getElementById('spCalculator').hidden = true;
+  document.getElementById('spCalcToggle').setAttribute('aria-expanded','false');
+  document.getElementById('spCalcToggle').setAttribute('aria-label','Открыть калькулятор');
+  renderSpendCalculator();
+}
+function toggleSpendCalculator(){
+  const panel = document.getElementById('spCalculator');
+  panel.hidden = !panel.hidden;
+  document.getElementById('spCalcToggle').setAttribute('aria-expanded',String(!panel.hidden));
+  document.getElementById('spCalcToggle').setAttribute('aria-label',panel.hidden?'Открыть калькулятор':'Скрыть калькулятор');
+  if(!panel.hidden){
+    spendCalcExpression = document.getElementById('spSum').value.trim();
+    spendCalcFinished = false;
+    renderSpendCalculator();
+  }
+}
+// Разбор без eval; null отличает ошибку/деление на ноль от результата 0.
+function evaluateSpendCalculation(raw){
+  const text = raw.replace(/\s/g,'').replace(/,/g,'.').replace(/−/g,'-').replace(/×/g,'*').replace(/÷/g,'/');
+  if(!text || text.length>200 || /[^\d.+*/()\-]/.test(text)) return null;
+  let pos=0;
+  function value(){
+    if(text[pos]==='+' || text[pos]==='-'){
+      const sign=text[pos++]; return (sign==='-'?-1:1)*value();
+    }
+    if(text[pos]==='('){
+      pos++; const result=expression();
+      if(text[pos++]!==')') throw Error('parenthesis');
+      return result;
+    }
+    const match=text.slice(pos).match(/^(?:\d+(?:\.\d*)?|\.\d+)/);
+    if(!match) throw Error('number');
+    pos+=match[0].length; return Number(match[0]);
+  }
+  function product(){
+    let result=value();
+    while(text[pos]==='*' || text[pos]==='/'){
+      const op=text[pos++], next=value();
+      if(op==='/' && next===0) throw Error('zero');
+      result=op==='*'?result*next:result/next;
+    }
+    return result;
+  }
+  function expression(){
+    let result=product();
+    while(text[pos]==='+' || text[pos]==='-'){
+      const op=text[pos++], next=product(); result=op==='+'?result+next:result-next;
+    }
+    return result;
+  }
+  try{
+    const result=expression();
+    return pos===text.length && Number.isFinite(result) ? result : null;
+  }catch(error){ return null; }
+}
+function renderSpendCalculator(){
+  document.getElementById('spCalcDisplay').textContent = spendCalcExpression || '0';
+  document.getElementById('spCalcError').textContent = '';
+}
+function spendCalcKey(key){
+  if(key==='clear'){ spendCalcExpression=''; spendCalcFinished=false; }
+  else if(key==='back'){ spendCalcExpression=spendCalcExpression.slice(0,-1); spendCalcFinished=false; }
+  else if(key==='='){
+    const result=evaluateSpendCalculation(spendCalcExpression);
+    if(result===null){ document.getElementById('spCalcError').textContent='Проверь выражение: делить на ноль нельзя.'; return; }
+    spendCalcExpression=result.toLocaleString('ru-RU',{useGrouping:false,maximumFractionDigits:8}); spendCalcFinished=true;
+  } else {
+    if(spendCalcFinished && /^[\d,]/.test(key)) spendCalcExpression='';
+    spendCalcFinished=false;
+    if(spendCalcExpression.length+key.length>200) return;
+    if(key===','){
+      const last=spendCalcExpression.split(/[+−×÷*/()\-]/).pop();
+      if(/[,.]/.test(last)) return;
+      if(!last) spendCalcExpression+='0';
+    }
+    spendCalcExpression+=key;
+  }
+  renderSpendCalculator();
+}
+function applySpendCalculation(){
+  const result=evaluateSpendCalculation(spendCalcExpression);
+  if(result===null || result<0 || result>Number.MAX_SAFE_INTEGER/100){
+    document.getElementById('spCalcError').textContent='Нужна корректная неотрицательная сумма.'; return;
+  }
+  const input=document.getElementById('spSum');
+  // Сдвиг десятичного порядка избегает потери копейки на 10.075 * 100.
+  const [coefficient,exponent='0']=String(result).split('e');
+  const cents=Math.round(Number(coefficient+'e'+(Number(exponent)+2)));
+  input.value=(cents/100).toFixed(2).replace('.',',');
+  input.dispatchEvent(new Event('input',{bubbles:true}));
+  document.getElementById('spCalculator').hidden=true;
+  document.getElementById('spCalcToggle').setAttribute('aria-expanded','false');
+  document.getElementById('spCalcToggle').setAttribute('aria-label','Открыть калькулятор');
+  input.focus({preventScroll:true});
+  scheduleSpendFieldVisibility();
+}
+document.getElementById('spCalcKeys').addEventListener('click',event=>{
+  const button=event.target.closest('button[data-key]');
+  if(button) spendCalcKey(button.dataset.key);
+});
+
+// VisualViewport сообщает реальную область над экранной клавиатурой iOS.
+// Скроллим только контейнер формы и только на величину перекрытия поля.
+let spendVisibilityFrame=0;
+function scheduleSpendFieldVisibility(){
+  cancelAnimationFrame(spendVisibilityFrame);
+  spendVisibilityFrame=requestAnimationFrame(ensureSpendFieldVisible);
+}
+function ensureSpendFieldVisible(){
+  const overlay=document.getElementById('spendOverlay');
+  if(!overlay.classList.contains('show')) return;
+  const viewport=window.visualViewport;
+  if(viewport && Math.abs(viewport.scale-1)<0.01){
+    overlay.style.setProperty('--spend-viewport-top',viewport.offsetTop+'px');
+    overlay.style.setProperty('--spend-viewport-height',viewport.height+'px');
+    overlay.classList.add('viewport-fit');
+  } else overlay.classList.remove('viewport-fit');
+  const field=document.activeElement;
+  if(!overlay.contains(field) || !field.matches('input:not([type="checkbox"]),select,textarea')) return;
+  const modal=overlay.querySelector('.modal');
+  const bounds=modal.getBoundingClientRect(), rect=field.getBoundingClientRect();
+  const visibleTop=viewport?viewport.offsetTop:0;
+  const visibleBottom=visibleTop+(viewport?viewport.height:window.innerHeight);
+  const top=Math.max(bounds.top,visibleTop)+12, bottom=Math.min(bounds.bottom,visibleBottom)-12;
+  if(rect.bottom>bottom) modal.scrollTop+=rect.bottom-bottom;
+  else if(rect.top<top) modal.scrollTop-=top-rect.top;
+}
+document.getElementById('spendOverlay').addEventListener('focusin',()=>{
+  scheduleSpendFieldVisibility();
+  // Повторная проверка после штатного автоскролла Safari, без smooth-анимации.
+  setTimeout(scheduleSpendFieldVisibility,350);
+});
+document.getElementById('spendOverlay').addEventListener('transitionend',scheduleSpendFieldVisibility);
+window.addEventListener('resize',scheduleSpendFieldVisibility);
+if(window.visualViewport){
+  window.visualViewport.addEventListener('resize',scheduleSpendFieldVisibility);
+  window.visualViewport.addEventListener('scroll',scheduleSpendFieldVisibility);
+}
+
+function closeSpend(){
+  const overlay = document.getElementById('spendOverlay');
+  if(overlay.contains(document.activeElement)) document.activeElement.blur();
+  overlay.classList.remove('show','viewport-fit');
+}
 
 // Синхронизируем оплату и её трату по стабильному id, независимо от названия и даты.
 function syncExpenseOwner(s, deleting=false){
@@ -4497,6 +4713,13 @@ function toggleGoalFields(){
 }
 
 // ── РЕНДЕР ВКЛАДКИ ──────────────────────────────────────────────────────────
+function toggleSavingsHistory(){
+  const list = document.getElementById('savingsOpsList');
+  list.hidden = !list.hidden;
+  const button = document.getElementById('savingsHistoryToggle');
+  button.textContent = list.hidden ? 'Показать историю' : 'Скрыть историю';
+  button.setAttribute('aria-expanded', String(!list.hidden));
+}
 function renderSavings(){
   const year = current.getFullYear(), month = current.getMonth();
   document.getElementById('savingsMonthTitle').textContent = monthNames[month] + ' ' + year;
@@ -4924,17 +5147,35 @@ function earnedBalances(){
   return {totalEarn:directorEarn+freelanceEarn, totalPaidOut,
     owed:directorEarn+expenses-totalPaidOut, freelanceOwed:freelanceEarn-freelancePaid};
 }
+let payoutMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+function togglePayoutHistory(){
+  const list = document.getElementById('payoutsList');
+  list.hidden = !list.hidden;
+  const button = document.getElementById('payoutHistoryToggle');
+  button.textContent = list.hidden ? 'Показать историю' : 'Скрыть историю';
+  button.setAttribute('aria-expanded', String(!list.hidden));
+}
+function changePayoutMonth(delta){
+  payoutMonth = new Date(payoutMonth.getFullYear(), payoutMonth.getMonth()+delta, 1);
+  renderPayouts();
+}
 function openPayouts(source='director'){
+  resetPayoutForm();
+  const now = new Date();
+  payoutMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+  document.getElementById('payoutsList').hidden = true;
+  document.getElementById('payoutHistoryToggle').textContent = 'Показать историю';
+  document.getElementById('payoutHistoryToggle').setAttribute('aria-expanded', 'false');
   // 💰 заполняем список источников
   document.getElementById('poSource').innerHTML =
     incomeCats.map(c=>`<option value="${escapeHTML(c.id)}">${escapeHTML(c.icon)} ${escapeHTML(c.name)}</option>`).join('');
   document.getElementById('poSource').value = source;
   renderPayouts();
   // 📅 подставляем сегодняшнюю дату по умолчанию
-  const now = new Date();
   document.getElementById('poDate').value =
     `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
   document.getElementById('payoutOverlay').classList.add('show');
+  document.querySelector('#payoutOverlay .modal').scrollTop = 0;
 }
 function renderPayouts(){
   const {owed, freelanceOwed} = earnedBalances();
@@ -4943,35 +5184,62 @@ function renderPayouts(){
 
   const box=document.getElementById('payoutsList');
   box.innerHTML='';
-  if(payouts.length===0){
-    box.innerHTML='<div class="pay-item"><span class="pmeta">Выплат пока не было</span></div>';
-    return;
+  const monthKey = dateKey(payoutMonth.getFullYear(), payoutMonth.getMonth(), 1).slice(0,7);
+  const monthItems = payouts.map((p,i)=>({p,i})).filter(({p})=> String(p.date||'').slice(0,7)===monthKey);
+  document.getElementById('payoutMonthTitle').textContent = monthNames[payoutMonth.getMonth()]+' '+payoutMonth.getFullYear();
+  document.getElementById('payoutMonthTotal').textContent = fmt(monthItems.reduce((sum,{p})=>sum+(Number(p.sum)||0),0));
+  if(monthItems.length===0){
+    box.innerHTML='<div class="pay-item"><span class="pmeta">В этом месяце выплат не было</span></div>';
   }
-  // показываем свежие сверху
-  [...payouts].map((p,i)=>({p,i})).reverse().forEach(({p,i})=>{
+  // Группы определяет дата выплаты, исходный индекс остаётся для редактирования.
+  const byDay = new Map();
+  monthItems.sort((a,b)=>String(b.p.date).localeCompare(String(a.p.date)) || b.i-a.i).forEach(item=>{
+    const day = String(item.p.date).slice(0,10);
+    if(!byDay.has(day)) byDay.set(day, []);
+    byDay.get(day).push(item);
+  });
+  function appendPayout({p,i}){
     const item=document.createElement('div');
     item.className='pay-item';
     const dateStr = p.date ? p.date.split('-').reverse().join('.') : 'без даты';
-    const c = incomeCat(p.source);
+    const c = incomeCat(p.source===undefined ? 'director' : p.source);
     const noteTxt = p.note ? ' • ' + p.note : '';
     item.innerHTML=`
-      <div style="flex:1;cursor:pointer" onclick="editPayout(${i})">
+      <div style="flex:1;min-width:0;overflow-wrap:anywhere;cursor:pointer" onclick="editPayout(${i})">
         <div class="pname">${fmt(Number(p.sum)||0)}</div>
         <div class="pmeta">${escapeHTML(c.icon)} ${escapeHTML(c.name)} • ${escapeHTML(dateStr)}${escapeHTML(noteTxt)}</div>
       </div>
       <button class="del-x" onclick="editPayout(${i})" style="background:rgba(10,132,255,.15);color:#0a84ff;margin-right:6px">✏️</button>
       <button class="del-x" onclick="delPayout(${i})">✕</button>`;
     box.appendChild(item);
+  }
+  byDay.forEach((items,day)=>{
+    const head = document.createElement('div');
+    head.className = 'day-group-title';
+    head.innerHTML = `<span>${escapeHTML(day.split('-').reverse().join('.'))}</span><span class="day-group-sum">${fmt(items.reduce((sum,{p})=>sum+(Number(p.sum)||0),0))}</span>`;
+    box.appendChild(head);
+    items.forEach(appendPayout);
   });
+  // Старые записи без даты доступны, но не относятся к итогу выбранного месяца.
+  const undated = payouts.map((p,i)=>({p,i})).filter(({p})=>!p.date);
+  if(undated.length){
+    const head = document.createElement('div');
+    head.className = 'day-group-title';
+    head.textContent = 'Без даты · не входят в итог месяца';
+    box.appendChild(head);
+    undated.reverse().forEach(appendPayout);
+  }
 }
 function addPayout(){
   const date=document.getElementById('poDate').value;
   const sum=calcSum(document.getElementById('poSum').value);
   const source=document.getElementById('poSource').value;   // 💼 источник
   if(!sum){ alert('Впиши сумму'); return; }
-  payouts.push({date, sum, source});
+  const note=document.getElementById('poNote').value.trim();
+  payouts.push({date, sum, source, note});
   savePayouts();
   document.getElementById('poSum').value='';
+  document.getElementById('poNote').value='';
   renderPayouts();
   refresh();
 }
@@ -4986,11 +5254,17 @@ function editPayout(i){
   // заполняем форму существующими данными
   document.getElementById('poDate').value = p.date || '';
   document.getElementById('poSum').value  = p.sum  || '';
+  document.getElementById('poNote').value = p.note || '';
 
   // заполняем список источников и выбираем текущий
   document.getElementById('poSource').innerHTML =
     incomeCats.map(c=>`<option value="${escapeHTML(c.id)}">${escapeHTML(c.icon)} ${escapeHTML(c.name)}</option>`).join('');
-  document.getElementById('poSource').value = p.source || 'other';
+  const source = p.source===undefined ? 'director' : p.source;
+  const sourceSelect = document.getElementById('poSource');
+  if(!Array.from(sourceSelect.options).some(option=>option.value===source)){
+    sourceSelect.add(new Option(incomeCat(source).name, source));
+  }
+  sourceSelect.value = source;
 
   // показываем кнопку «Сохранить правку» вместо «+ Добавить»
   const addBtn = document.querySelector('#payoutOverlay .btn-add');
@@ -4998,6 +5272,7 @@ function editPayout(i){
     addBtn.textContent = '💾 Сохранить правку';
     addBtn.onclick = savePayoutEdit;
   }
+  document.getElementById('payoutForm').scrollIntoView({block:'nearest'});
 }
 
 function syncPayoutDebt(p, deleting=false){
@@ -5034,6 +5309,7 @@ function savePayoutEdit(){
   payouts[editPayoutIndex].date   = date;
   payouts[editPayoutIndex].sum    = sum;
   payouts[editPayoutIndex].source = old.fromDebt ? old.source : source;
+  payouts[editPayoutIndex].note   = document.getElementById('poNote').value.trim();
   syncPayoutDebt(old);
 
   savePayouts();
@@ -5045,6 +5321,7 @@ function savePayoutEdit(){
 function resetPayoutForm(){
   editPayoutIndex = null;
   document.getElementById('poSum').value = '';
+  document.getElementById('poNote').value = '';
   // дату сбрасываем на сегодня
   const now = new Date();
   document.getElementById('poDate').value =
